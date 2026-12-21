@@ -1,0 +1,118 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bezel · GNU Emacs</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #f2f3f6;
+    --surface: #fff;
+    --text: #232939;
+    --muted: #5d6679;
+    --line: #dcdfe6;
+    --accent: #5642bd;
+  }
+  :root:has(#dark:checked) {
+    color-scheme: dark;
+    --paper: #13161c;
+    --surface: #292e3a;
+    --text: #e1e5ef;
+    --muted: #abb4c8;
+    --line: #363c49;
+    --accent: #b1a3ff;
+  }
+  * { box-sizing: border-box }
+  body {
+    margin: auto;
+    max-width: 1600px;
+    padding: 0 clamp(12px, 2.5vw, 36px) 20px;
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: var(--text);
+    background: var(--paper);
+  }
+  header, footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px }
+  header { padding: 16px 0 }
+  h1 { margin: 0 auto 0 0; font-size: 20px; letter-spacing: -.5px }
+  fieldset {
+    display: flex;
+    gap: 2px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    margin: 0;
+    padding: 2px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  label { position: relative; flex: 1 }
+  input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; width: 100%; height: 100% }
+  span { display: block; padding: 6px clamp(5px, 1vw, 14px); text-align: center; border-radius: 5px; color: var(--muted); font-size: 13px; font-weight: 500 }
+  label:hover span { color: var(--text) }
+  input:checked + span { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px #0001 }
+  input:focus-visible + span, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+  section { display: none; gap: 12px; align-items: start }
+  body:has(#workspace:checked) #panes, body:has(#dashboard:checked) #tasks,
+  body:has(#editor:checked) #code, body:has(#settings:checked) #controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body:has(#light:checked) section a:last-child,
+  body:has(#dark:checked) section a:first-child { display: none }
+  a { display: block; width: 100%; cursor: zoom-in }
+  img {
+    display: block;
+    margin: auto;
+    width: 100%;
+    max-height: calc(100vh - 128px);
+    object-fit: contain;
+  }
+  #controls img { max-width: 980px }
+  footer { margin-top: 12px; font-size: 12px; color: var(--muted); justify-content: space-between }
+  @media (min-width: 1000px) {
+    body:has(#both:checked) main :is(#panes, #tasks, #code, #controls) { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  }
+  @media (max-width: 750px) {
+    header { justify-content: space-between }
+    fieldset:first-of-type { order: 3; width: 100% }
+    fieldset:first-of-type span { padding-inline: 2px; font-size: 12px }
+    img { max-height: none }
+  }
+</style>
+<header>
+  <h1>Bezel</h1>
+  <fieldset aria-label="View">
+    <label><input type="radio" name="scene" id="workspace" checked><span>Workspace</span></label>
+    <label><input type="radio" name="scene" id="dashboard"><span>Activity</span></label>
+    <label><input type="radio" name="scene" id="editor"><span>Editor</span></label>
+    <label><input type="radio" name="scene" id="settings"><span>Settings</span></label>
+  </fieldset>
+  <fieldset aria-label="Appearance">
+    <label><input type="radio" name="palette" id="light" checked><span>Light</span></label>
+    <label><input type="radio" name="palette" id="dark"><span>Dark</span></label>
+    <label><input type="radio" name="palette" id="both"><span>Both</span></label>
+  </fieldset>
+</header>
+<main>
+  <section id="panes" aria-label="Roost workspace">
+    <a href="workspace-light.png"><img src="workspace-light.png" alt="Light workspace with Activity sidebar, Ghostel terminal and task inspector"></a>
+    <a href="workspace-dark.png"><img src="workspace-dark.png" alt="Dark workspace with Activity sidebar, Ghostel terminal and task inspector"></a>
+  </section>
+  <section id="tasks" aria-label="Roost dashboard">
+    <a href="dashboard-light.png"><img src="dashboard-light.png" alt="Light Activity dashboard with 26 example tasks in four projects"></a>
+    <a href="dashboard-dark.png"><img src="dashboard-dark.png" alt="Dark Activity dashboard with 26 example tasks in four projects"></a>
+  </section>
+  <section id="code" aria-label="GNU Emacs with Bezel">
+    <a href="editor-light.png"><img src="editor-light.png" alt="Light Emacs Lisp editor with Help alongside"></a>
+    <a href="editor-dark.png"><img src="editor-dark.png" alt="Dark Emacs Lisp editor with Help alongside"></a>
+  </section>
+  <section id="controls" aria-label="Bezel settings">
+    <a href="settings-light.png"><img src="settings-light.png" alt="Light settings with extra compact rows and Activity enabled"></a>
+    <a href="settings-dark.png"><img src="settings-dark.png" alt="Dark settings with extra compact rows and Activity enabled"></a>
+  </section>
+</main>
+<footer>
+  <div>GNU Emacs on macOS · Sample projects and tasks</div>
+  <div>Tab between controls · Arrow keys to switch · Click image for full size</div>
+</footer>
+</html>

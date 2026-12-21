@@ -5,6 +5,22 @@ lines, prompts and tools a common visual rhythm while keeping the editor
 compact. Code and terminals keep their text grid. Labels, headings and
 reading views use proportional type.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/workspace-dark.png">
+  <img src="assets/workspace-light.png" alt="Bezel in GNU Emacs with the Roost sidebar, Ghostel and task inspector">
+</picture>
+
+Open [assets/compare.html](assets/compare.html) from a local checkout to
+switch between appearances or compare them side by side. These are GNU
+Emacs screenshots on macOS with sample projects and tasks.
+
+| View | Light | Dark |
+| --- | --- | --- |
+| Stock GNU Emacs with Bezel, Lisp and Help | [Light](assets/editor-light.png) | [Dark](assets/editor-dark.png) |
+| Roost workspace with Ghostel | [Light](assets/workspace-light.png) | [Dark](assets/workspace-dark.png) |
+| Activity dashboard with 26 tasks | [Light](assets/dashboard-light.png) | [Dark](assets/dashboard-dark.png) |
+| Settings with Roost and Vertico | [Light](assets/settings-light.png) | [Dark](assets/settings-dark.png) |
+
 ## Try it
 
 Use GNU Emacs 30.1 or newer with SVG support. From a checkout, try it
@@ -53,6 +69,8 @@ daemon's first graphical frame. Disable startup before removing Bezel.
 - **Editing** uses a restrained palette for syntax, selection, search,
   diagnostics, diffs, line numbers and matching delimiters. Existing
   tab bars, tab lines, window dividers and mode lines share compact sizing.
+  The stock mode line keeps separate coding, line ending, read-only and
+  modification controls. A filled dot marks unsaved changes.
 - **Finding things** covers the minibuffer, completions, command menus
   and results, including support for Vertico, Consult and Company.
 - **Reading and navigation** covers Help, Info, Dired, Ibuffer, Calendar,
@@ -85,6 +103,12 @@ Bezel off and on. This example uses two built-in macOS fonts.
 (setq bezel-sans-family "Helvetica Neue"
       bezel-mono-family "Menlo")
 ```
+
+## Updating
+
+In a checkout, run `git pull --ff-only` and restart Emacs. With Straight,
+use `M-x straight-pull-package RET bezel RET` and restart. With a tar
+installation, rebuild the archive and install the updated package.
 
 ## Development
 
