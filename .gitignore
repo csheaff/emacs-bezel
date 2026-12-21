@@ -1,0 +1,8 @@
+*.elc
+*.eln
+*~
+/bezel-autoloads.el
+/bezel-pkg.el
+/dist/
+__pycache__/
+.DS_Store

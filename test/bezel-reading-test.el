@@ -1,0 +1,67 @@
+;;; bezel-reading-test.el --- Buffer-local font comparison tests  -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Clay Sheaff
+;; SPDX-License-Identifier: GPL-3.0-or-later
+(require 'ert)
+(require 'bezel-compact)
+(require 'bezel-reading)
+
+(ert-deftest bezel-reading-requires-compact-code ()
+  (with-temp-buffer
+    (let ((bezel-compact-mode t))
+      (should-error (bezel-compact-toggle-code-font) :type 'user-error))
+    (emacs-lisp-mode)
+    (let ((bezel-compact-mode nil))
+      (should-error (bezel-compact-toggle-code-font) :type 'user-error))))
+
+(ert-deftest bezel-reading-reversible-and-local ()
+  (let ((bezel-compact-mode t))
+    (with-temp-buffer
+      (emacs-lisp-mode)
+      (insert "(list\n  42\n\t43)\n")
+      (put-text-property 1 2 'face 'bold)
+      (let* ((existing (make-overlay 2 4))
+             (remap (face-remap-add-relative 'default :foreground "red"))
+             (faces (copy-tree face-remapping-alist))
+             (original (buffer-string))
+             (point-before (point))
+             (buffer-read-only t))
+        (set-buffer-modified-p nil)
+        (should (bezel-compact-toggle-code-font))
+        (should (bezel-compact-toggle-code-font 1))
+        (should (= 3 (length bezel-compact--font-cookies)))
+        (should (get-char-property 7 'bezel-code-indent))
+        (should (get-char-property 12 'bezel-code-indent))
+        (should-not (get-char-property 9 'bezel-code-indent))
+        (with-temp-buffer (should-not bezel-compact-proportional-code))
+        (should-not (bezel-compact-toggle-code-font))
+        (should (equal-including-properties original (buffer-string)))
+        (should (= point-before (point)))
+        (should-not (buffer-modified-p))
+        (should (equal face-remapping-alist faces))
+        (should (equal (overlays-in (point-min) (point-max)) (list existing)))
+        (face-remap-remove-relative remap)))))
+
+(ert-deftest bezel-reading-edits-narrowing-and-reset ()
+  (let ((bezel-compact-mode t))
+    (with-temp-buffer
+      (emacs-lisp-mode)
+      (insert "  abc\n  def\n  ghi")
+      (narrow-to-region 7 12)
+      (bezel-compact-toggle-code-font)
+      (should (= 7 (point-min)))
+      (widen)
+      (should (get-char-property 1 'bezel-code-indent))
+      (goto-char 1)
+      (insert "x")
+      (should-not (get-char-property 2 'bezel-code-indent))
+      (insert "\n")
+      (should (get-char-property 3 'bezel-code-indent))
+      (bezel-compact-reset-code-fonts)
+      (should-not bezel-compact-proportional-code)
+      (should-not (overlays-in (point-min) (point-max)))
+      (bezel-compact-toggle-code-font)
+      (fundamental-mode)
+      (should-not (overlays-in (point-min) (point-max))))))
+
+;;; bezel-reading-test.el ends here

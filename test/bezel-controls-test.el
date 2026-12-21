@@ -1,0 +1,88 @@
+;;; bezel-controls-test.el --- Desktop controls and restoration -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Clay Sheaff
+;; SPDX-License-Identifier: GPL-3.0-or-later
+(require 'ert)
+(require 'bezel-compact)
+(require 'bezel-settings)
+
+(ert-deftest bezel-controls-use-profile-theme-priority ()
+  (let ((custom-enabled-themes '(bezel-compact ef-reverie ef-dream)))
+    (should-not (bezel-palette-dark-p))
+    (setq custom-enabled-themes '(bezel-compact ef-dream ef-reverie))
+    (should (bezel-palette-dark-p))))
+
+(ert-deftest bezel-controls-utility-gutter-follows-local-ownership ()
+  (dolist (mode '(help-mode Custom-mode occur-mode compilation-mode grep-mode dired-mode))
+    (with-temp-buffer
+      (setq-local major-mode mode display-line-numbers 'relative line-prefix nil)
+      (let ((bezel-compact-mode t))
+        (bezel-compact--utility)
+        (should-not display-line-numbers)
+        (should (get-text-property 0 'display line-prefix))
+        (bezel-compact--utility)
+        (setq bezel-compact-mode nil)
+        (bezel-compact--utility)
+        (should (eq display-line-numbers 'relative))
+        (should-not line-prefix)
+        (setq bezel-compact-mode t)
+        (bezel-compact--utility)
+        (setq-local display-line-numbers 'visual line-prefix "Mine ")
+        (setq bezel-compact-mode nil)
+        (bezel-compact--utility)
+        (should (eq display-line-numbers 'visual))
+        (should (equal line-prefix "Mine ")))))
+  (dolist (mode '(emacs-lisp-mode ghostel-mode org-mode occur-edit-mode))
+    (with-temp-buffer
+      (let ((bezel-compact-mode t))
+        (setq-local major-mode mode display-line-numbers t)
+        (bezel-compact--utility)
+        (should display-line-numbers)
+        (should-not bezel-compact--gutter)))))
+
+(ert-deftest bezel-controls-keep-manual-roost-spacing ()
+  (with-temp-buffer
+    (setq-local major-mode 'roost-dashboard-mode line-spacing 0)
+    (let ((bezel-compact-mode t) (bezel-compact-roomier-tasks t))
+      (bezel-compact--style-view)
+      (should (= line-spacing 3))
+      (setq-local line-spacing 7)
+      (setq bezel-compact-roomier-tasks nil)
+      (bezel-compact--style-view)
+      (setq bezel-compact-mode nil)
+      (bezel-compact--style-view)
+      (should (= line-spacing 7))
+      (should-not bezel-compact--spacing)
+      (should-not bezel-compact--cookies))))
+
+(ert-deftest bezel-controls-do-not-bake-agenda-keyword-faces ()
+  (with-temp-buffer
+    (setq-local major-mode 'org-agenda-mode org-todo-keyword-faces '(("TODO" . warning)))
+    (let ((bezel-compact-mode t))
+      (bezel-writing--sync)
+      (should (equal org-todo-keyword-faces '(("TODO" . warning))))
+      (should-not bezel-writing--cookies))))
+
+(ert-deftest bezel-controls-buttons-work-without-images ()
+  (with-temp-buffer
+    (let ((count 0)
+          (cmd 'bezel-test-settings-action))
+      (cl-letf (((symbol-function 'bezel-test-settings-action)
+                 (lambda () (interactive) (cl-incf count)))
+                ((symbol-function 'bezel-settings--rows)
+                 (lambda () (list "Appearance" (list "Sample" 'check "Test" (> count 0) cmd)
+                                  (list "Unavailable" 'menu "Test" nil nil)))))
+        (bezel-settings-mode)
+        (bezel-settings--render)
+        (should (eq (button-get (button-at (point)) 'bezel-command) cmd))
+        (should (button-get (button-at (point)) 'follow-link))
+        (should (string-match-p "Sample  Off" (buffer-string)))
+        (push-button)
+        (should (= count 1))
+        (should (string-match-p "Sample  On" (buffer-string)))
+        (should-not (buffer-modified-p))
+        (should (eq (button-get (button-at (point)) 'bezel-command) cmd))
+        (forward-line)
+        (should-not (button-at (point)))))))
+
+;;; bezel-controls-test.el ends here

@@ -1,0 +1,55 @@
+;;; bezel-surface-test.el --- Lifecycle checks for the shared controls  -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Clay Sheaff
+;; SPDX-License-Identifier: GPL-3.0-or-later
+(require 'ert)
+(require 'bezel-company)
+(require 'bezel-completion)
+(require 'bezel-menus)
+(defvar company-box-icons-images)
+(defvar company-box-icons-alist)
+(defvar vertico--candidates-ov)
+
+(ert-deftest bezel-surface-icons-avoid-remote-io-and-fallback ()
+  (let ((vertico--candidates-ov t))
+    (cl-letf (((symbol-function 'bezel-chrome--svg-p) (lambda () t))
+              ((symbol-function 'bezel-chrome--image) (lambda (_w _h body) body))
+              ((symbol-function 'file-attributes) (lambda (&rest _) (error "File I/O"))))
+      (let* ((fallback (lambda (&rest _) 'original))
+             (icons (mapcar (lambda (path) (get-text-property
+                                            0 'display (bezel-completion--file-icon fallback path 'file)))
+                            '("/ssh:host:/etc/" "README.md" "company.el" "binary"))))
+        (should (= (length (delete-dups icons)) 4))
+        (should (eq (bezel-completion--file-icon fallback "foo" 'symbol) 'original))
+        (let ((vertico--candidates-ov nil))
+          (should (eq (bezel-completion--file-icon fallback "foo" 'file) 'original)))))))
+
+(ert-deftest bezel-surface-company-keeps-backend-and-custom-icons ()
+  (let ((company-box-icons-images '((Function . default) (Custom . custom)))
+        (company-box-icons-alist 'company-box-icons-images)
+        (bezel-company--cache nil)
+        (draw (lambda (kind) (alist-get kind (symbol-value company-box-icons-alist)))))
+    (cl-letf (((symbol-function 'bezel-chrome--svg-p) (lambda () t))
+              ((symbol-function 'bezel-chrome--image) (lambda (_w _h text) text)))
+      (should (stringp (bezel-company--icon draw 'Function)))
+      (should (eq (bezel-company--icon draw 'Custom) 'custom))
+      (should (eq (funcall draw 'Function) 'default))
+      (let ((company-box-icons-alist 'custom-icons))
+        (should (eq (bezel-company--icon (lambda (_) company-box-icons-alist) 'Function)
+                    'custom-icons))))))
+
+(ert-deftest bezel-surface-pending-advice-removable ()
+  (dolist (fn '(bezel-company--install bezel-completion--install bezel-menus--install))
+    (dotimes (_ 2) (funcall fn t))
+    (funcall fn nil))
+  (pcase-dolist (`(,fn ,hook)
+                 '((company-box--add-icon bezel-company--icon)
+                   (all-the-icons-completion-get-icon bezel-completion--file-icon)
+                   (vertico--format-count bezel-completion--count)
+                   (vertico--format-candidate bezel-completion--row)
+                   (transient--insert-menu bezel-menus--transient)
+                   (which-key--show-popup bezel-menus--which-key)))
+    (should-not (advice-member-p hook fn)))
+  (should-not (memq 'bezel-menus--refresh enable-theme-functions)))
+
+;;; bezel-surface-test.el ends here
