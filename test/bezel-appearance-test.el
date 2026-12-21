@@ -46,4 +46,33 @@
       (should (equal "●" (bezel-panel--header-light "●")))
       (should-not seen))))
 
+(ert-deftest bezel-settings-follow-external-commands-and-keep-point ()
+  (let ((bezel--settings-changed-hook nil) (enable-theme-functions nil)
+        (bezel-settings--buffers nil) (bezel-compact-mode t)
+        (bezel--appearance 'light) (bezel-appearance-function nil)
+        (bezel-sidebar-show-activity t))
+    (cl-letf (((symbol-function 'bezel--roost-available-p) #'always)
+              ((symbol-function 'bezel-roost--refresh) #'ignore))
+      ;; Ordinary buffers run kill hooks.  `with-temp-buffer' inhibits them.
+      (let ((panel (generate-new-buffer " *Bezel test*")))
+        (unwind-protect
+            (with-current-buffer panel
+              (bezel-settings-mode)
+              (bezel-settings--render)
+              (forward-button 1)
+              (should (eq (button-get (button-at (point)) 'bezel-command) 'bezel-toggle-appearance))
+              (should (string-match-p "Dark appearance  Off" (buffer-string)))
+              (setq bezel--appearance 'dark)
+              (with-temp-buffer (run-hook-with-args 'enable-theme-functions 'bezel-compact))
+              (should (string-match-p "Dark appearance  On" (buffer-string)))
+              (should (string-match-p "Activity indicators  On" (buffer-string)))
+              (with-temp-buffer (bezel-compact-toggle-activity))
+              (should (string-match-p "Activity indicators  Off" (buffer-string)))
+              (should (eq (button-get (button-at (point)) 'bezel-command) 'bezel-toggle-appearance))
+              (should-not (buffer-modified-p)))
+          (kill-buffer panel)))
+      (should-not bezel-settings--buffers)
+      (should-not (memq #'bezel-settings--sync enable-theme-functions))
+      (should-not bezel--settings-changed-hook))))
+
 ;;; bezel-appearance-test.el ends here

@@ -48,6 +48,7 @@ The only saved setting is an empty file in the profile's var directory."
            (delete-file file))
           (t (make-directory (file-name-directory file) t)
              (write-region "" nil file nil 'silent nil 'excl)))
+    (run-hooks 'bezel--settings-changed-hook)
     (message "Bezel will start %s in future graphical sessions"
              (if (bezel-startup-enabled-p) "on" "off"))))
 

@@ -12,6 +12,8 @@
 (declare-function vertico-mouse-mode "vertico-mouse" (&optional arg))
 (defvar-local bezel-settings--width nil)
 (defvar-local bezel-settings--focused nil)
+(defvar bezel-settings--buffers nil)
+(defvar bezel-settings--pressing nil)
 
 (defun bezel-settings--focus ()
   "Use a small selection rail beside the active button in graphical views."
@@ -88,7 +90,8 @@
 
 (defun bezel-settings--press (button)
   "Invoke the original command behind BUTTON and preserve keyboard focus."
-  (let ((cmd (button-get button 'bezel-command))
+  (let ((bezel-settings--pressing t)
+        (cmd (button-get button 'bezel-command))
         (buffer (current-buffer)))
     (call-interactively cmd)
     (when (buffer-live-p buffer)
@@ -108,7 +111,7 @@
     (insert (propertize name 'face (bezel-settings--face role 135 'medium)))
     (when wide
       (bezel-settings--at (+ left 202))
-      (insert (propertize (if cmd detail "Currently unavailable")
+      (insert (propertize (if cmd detail "Turn on Bezel styling first")
                           'face (bezel-settings--face 'muted 125))))
     (cond
      ((and graphic (>= width 240))
@@ -124,7 +127,7 @@
         (make-text-button begin (point) 'mouse-face 'highlight 'follow-link t
                           'help-echo (concat name " — " detail) 'bezel-command cmd
                           'action #'bezel-settings--press)
-      (put-text-property begin (point) 'help-echo "Currently unavailable"))
+      (put-text-property begin (point) 'help-echo "Turn on Bezel styling first"))
     (insert "\n")))
 
 (defun bezel-settings--render (&optional selected)
@@ -178,6 +181,26 @@
   (interactive)
   (bezel-settings--render))
 
+(defun bezel-settings--sync (&optional theme)
+  "Refresh existing panels after an external command or change of THEME.
+Button actions already redraw with the mouse or keyboard target selected."
+  (unless (or bezel-settings--pressing (eq theme 'user)
+              (and theme bezel-compact-mode (not (eq theme 'bezel-compact))))
+    (save-match-data
+      (dolist (buffer bezel-settings--buffers)
+        (when (buffer-live-p buffer)
+          (with-current-buffer buffer
+            (when (eq major-mode 'bezel-settings-mode)
+              (bezel-settings--render))))))))
+
+(defun bezel-settings--detach ()
+  "Stop observing changes when the last settings buffer goes away."
+  (setq bezel-settings--buffers (delq (current-buffer) bezel-settings--buffers))
+  (unless bezel-settings--buffers
+    (remove-hook 'bezel--settings-changed-hook #'bezel-settings--sync)
+    (remove-hook 'enable-theme-functions #'bezel-settings--sync)
+    (remove-hook 'vertico-mouse-mode-hook #'bezel-settings--sync)))
+
 (defvar-keymap bezel-settings-mode-map
   :parent special-mode-map
   "g" #'bezel-settings--refresh
@@ -190,6 +213,12 @@
   (setq-local truncate-lines nil
               cursor-type 'bar
               button-wrap t)
+  (cl-pushnew (current-buffer) bezel-settings--buffers)
+  (add-hook 'bezel--settings-changed-hook #'bezel-settings--sync)
+  (add-hook 'enable-theme-functions #'bezel-settings--sync 95)
+  (add-hook 'vertico-mouse-mode-hook #'bezel-settings--sync)
+  (add-hook 'kill-buffer-hook #'bezel-settings--detach nil t)
+  (add-hook 'change-major-mode-hook #'bezel-settings--detach nil t)
   (add-hook 'post-command-hook #'bezel-settings--focus 95 t)
   (add-hook 'window-size-change-functions #'bezel-settings--resize nil t))
 

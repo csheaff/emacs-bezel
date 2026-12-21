@@ -131,8 +131,10 @@
 
 (defun bezel-compact--apply (&optional theme)
   "Follow the user's light/dark switch without replacing their base theme."
+  ;; Enabling a theme also recursively enables `user'.  Refresh the buffers
+  ;; and task views once, after the outer theme has taken effect.
   (when (and bezel-compact-mode (not bezel-compact--busy)
-             (not (eq theme 'bezel-compact)))
+             (not (memq theme '(user bezel-compact))))
     (when theme (setq bezel--appearance nil))
     (let ((bezel-compact--busy t)
           (dark (bezel-palette-dark-p)))
@@ -266,6 +268,7 @@ Leave manual adjustments made after applying the style alone."
   (unless bezel-compact-mode (user-error "Enable bezel-compact-mode first"))
   (setq bezel-sidebar-show-activity (not bezel-sidebar-show-activity))
   (bezel-roost--refresh)
+  (run-hooks 'bezel--settings-changed-hook)
   (force-window-update t)
   (message "Roost indicators use %s" (if bezel-sidebar-show-activity "Activity" "Labels")))
 
@@ -276,23 +279,35 @@ Leave manual adjustments made after applying the style alone."
   (setq bezel-compact-roomier-tasks (not bezel-compact-roomier-tasks))
   (bezel-compact--sync-buffers)
   (bezel-roost--refresh)
+  (run-hooks 'bezel--settings-changed-hook)
   (force-window-update t)
   (message "Roost uses %s" (if bezel-compact-roomier-tasks
                               "larger task rows" "extra compact task rows")))
 
 (defvar bezel-compact-mode-map (make-sparse-keymap))
 
+(defun bezel-compact--pad-buttons ()
+  "Pad available tab buttons and remember the exact strings we install.
+Emacs 30 only provides the ordinary close button."
+  (setq bezel-compact--original
+        (cl-loop for var in '(tab-line-close-button tab-line-close-modified-button)
+                 when (boundp var)
+                 collect (let* ((old (symbol-value var))
+                                (new (bezel-compact--padded-icon old)))
+                           (set var new)
+                           (list var old new)))))
+
+(defun bezel-compact--restore-buttons ()
+  "Leave later changes by the user or another package untouched."
+  (pcase-dolist (`(,var ,old ,new) bezel-compact--original)
+    (when (and (boundp var) (eq (symbol-value var) new))
+      (set var old))))
+
 (defun bezel-compact--enable ()
   "Install the visual treatment once, including on buffers created later."
   (unless (and (display-graphic-p) (image-type-available-p 'svg))
     (user-error "Bezel needs a graphical frame with SVG support"))
-  (let ((close (bezel-compact--padded-icon tab-line-close-button))
-        (modified (bezel-compact--padded-icon tab-line-close-modified-button)))
-    (setq bezel-compact--original (list :close tab-line-close-button
-                                        :modified tab-line-close-modified-button
-                                        :new-close close :new-modified modified)
-          tab-line-close-button close
-          tab-line-close-modified-button modified))
+  (bezel-compact--pad-buttons)
   (add-hook 'after-change-major-mode-hook #'bezel-compact--style-view 90)
   (add-hook 'enable-theme-functions #'bezel-compact--apply)
   (advice-add 'tab-line-tab-name-format-default :filter-return #'bezel-compact--tab)
@@ -317,10 +332,7 @@ Leave manual adjustments made after applying the style alone."
     (remove-hook 'after-change-major-mode-hook #'bezel-compact--style-view)
     (remove-hook 'enable-theme-functions #'bezel-compact--apply)
     (advice-remove 'tab-line-tab-name-format-default #'bezel-compact--tab)
-    (when (eq tab-line-close-button (plist-get bezel-compact--original :new-close))
-      (setq tab-line-close-button (plist-get bezel-compact--original :close)))
-    (when (eq tab-line-close-modified-button (plist-get bezel-compact--original :new-modified))
-      (setq tab-line-close-modified-button (plist-get bezel-compact--original :modified)))
+    (bezel-compact--restore-buttons)
     (setq bezel-compact--original nil bezel--appearance nil)
     ;; An unavailable optional integration must not strand the others.
     (dolist (fn '(bezel-clone--install bezel-results--install bezel-markdown--install
@@ -334,6 +346,7 @@ Leave manual adjustments made after applying the style alone."
     (bezel-compact-reset-code-fonts)
     (bezel-compact--sync-buffers)
     (bezel-roost--refresh)
+    (run-hooks 'bezel--settings-changed-hook)
     (force-mode-line-update t)))
 
 (define-minor-mode bezel-compact-mode

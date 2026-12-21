@@ -1,0 +1,66 @@
+;;; bezel-stock-test.el --- Default GNU mode-line controls -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Clay Sheaff
+;; SPDX-License-Identifier: GPL-3.0-or-later
+(require 'ert)
+(require 'bezel-chrome)
+
+(ert-deftest bezel-stock-encoding-keeps-both-controls ()
+  (with-temp-buffer
+    (cl-letf (((symbol-function 'bezel-chrome--svg-p) #'always))
+      (pcase-dolist (`(,coding ,name ,eol)
+                     '((utf-8-unix "UTF-8" "LF")
+                       (utf-8-dos "UTF-8" "CRLF")
+                       (prefer-utf-8-unix "Auto" "LF")))
+        (setq-local buffer-file-coding-system coding)
+        (let* ((result (bezel-chrome--encoding))
+               (break (+ 2 (length name))))
+          (should (equal result (concat " " name "  " eol " ")))
+          (should (eq (get-text-property 0 'local-map result) mode-line-coding-system-map))
+          (should (eq (lookup-key (get-text-property break 'keymap result) [mode-line mouse-1])
+                      'mode-line-change-eol))
+          (should (get-text-property 0 'help-echo result))
+          (should (get-text-property break 'help-echo result))))
+      (let ((current-input-method "example"))
+        (should (eq (bezel-chrome--encoding) mode-line-mule-info)))
+      (let ((mode-line-mule-info "mine"))
+        (should (eq (bezel-chrome--encoding) mode-line-mule-info))))))
+
+(ert-deftest bezel-stock-separate-read-only-and-modified-targets ()
+  (with-temp-buffer
+    (cl-letf (((symbol-function 'bezel-chrome--svg-p) #'always)
+              ((symbol-function 'bezel-chrome--image) (lambda (_width _height svg) svg)))
+      (dolist (read-only '(nil t))
+        (dolist (modified '(nil t))
+          (setq buffer-read-only read-only)
+          (set-buffer-modified-p modified)
+          (let* ((result (bezel-chrome--file-state))
+                 (first (if read-only "Read only" "Writable"))
+                 (second (if modified "Modified" "Unmodified")))
+            (should (equal result (concat first second)))
+            (should (eq (lookup-key (get-text-property 0 'local-map result) [mode-line mouse-1])
+                        'mode-line-toggle-read-only))
+            (should (eq (lookup-key (get-text-property (length first) 'local-map result)
+                                    [mode-line mouse-1]) 'mode-line-toggle-modified))
+            (should (equal (next-single-property-change 0 'display result) (length first))))))
+      (let ((mode-line-modified '("custom")))
+        (should (eq (bezel-chrome--file-state) mode-line-modified))))))
+
+(ert-deftest bezel-stock-custom-lines-and-later-additions-survive ()
+  (with-temp-buffer
+    (let ((bezel-compact-mode t)
+          (stock (cadr (car (get 'mode-line-format 'standard-value)))))
+      (cl-letf (((symbol-function 'bezel-chrome--svg-p) #'always))
+        (setq-local mode-line-format '("Mine" mode-line-modified))
+        (bezel-chrome--mode-line)
+        (should-not bezel-chrome--saved)
+        (setq-local mode-line-format stock)
+        (bezel-chrome--mode-line)
+        (should bezel-chrome--saved)
+        (setq mode-line-format (append mode-line-format '(nil "extra")))
+        (setq bezel-compact-mode nil)
+        (bezel-chrome--mode-line)
+        (should (equal mode-line-format (append stock '(nil "extra"))))
+        (should-not bezel-chrome--saved)))))
+
+;;; bezel-stock-test.el ends here

@@ -53,6 +53,8 @@
 
 (defconst bezel-chrome--paths
   '((file . "M3.5 1.5h5.8l3.2 3.3v9.7h-9z M9 1.8V5h3.2 M6 8h4 M6 10.7h3")
+    (edit . "M2 13.8l1-4 8.2-8.1 3.1 3.1-8.2 8.1z M9.6 3.3l3.1 3.1")
+    (lock . "M4.5 7V5.1a3.5 3.5 0 0 1 7 0V7 M3.4 7h9.2q.9 0 .9.9v5.3q0 .9-.9.9H3.4q-.9 0-.9-.9V7.9q0-.9.9-.9 M8 10v1.5")
     (open . "M6 3.5H3.5Q2 3.5 2 5v7q0 1.5 1.5 1.5h7q1.5 0 1.5-1.5V10M7 9l6.5-6.5M8.5 2.5h5v5")
     (plus . "M8 2.5v11M2.5 8h11")
     (next . "M3 2.5l5 5 5-5M3 8.5l5 5 5-5")
@@ -143,7 +145,8 @@
              (color (bezel-chrome--color (if active 'fg 'muted)))
              (accent (bezel-chrome--color (if active 'accent 'muted)))
              (fill (if active (bezel-chrome--color 'surface) "none"))
-             (dirty (and tab-line-close-modified-button-show
+             (dirty (and (bound-and-true-p tab-line-close-modified-button-show)
+                         (fboundp 'tab-line-tab-modified-p)
                          (tab-line-tab-modified-p tab t))))
         (setq label (copy-sequence label))
         (put-text-property 0 split 'display
@@ -221,6 +224,73 @@
 
 (defvar-local bezel-chrome--saved nil)
 (defvar-local bezel-chrome--inactive nil)
+(defun bezel-chrome--field (source label &optional image)
+  "Use SOURCE's own mouse actions, help and hover across LABEL."
+  (let ((field (apply #'propertize label (text-properties-at 0 source))))
+    (add-face-text-property 0 (length field) '(:inherit shadow :height 110) nil field)
+    (when image (put-text-property 0 (length field) 'display image field))
+    field))
+
+(defun bezel-chrome--encoding ()
+  "Expand common coding and line ending mnemonics on the stock mode line.
+Keep the input method and unfamiliar coding systems in their native form."
+  (if (not (and (bezel-chrome--svg-p) (not current-input-method)
+                (proper-list-p mode-line-mule-info)
+                (equal (nth 2 mode-line-mule-info) "%z")
+                (equal (nth 3 mode-line-mule-info) '(:eval (mode-line-eol-desc)))
+                (= (length mode-line-mule-info) 4)))
+      mode-line-mule-info
+    (let* ((coding buffer-file-coding-system)
+           (name (pcase (and coding (coding-system-base coding))
+                   ('utf-8 "UTF-8") ('utf-8-with-signature "UTF-8 BOM")
+                   ((or 'prefer-utf-8 'undecided) "Auto") ('no-conversion "Raw")))
+           (eol (pcase (and coding (coding-system-eol-type coding))
+                  (0 "LF") (1 "CRLF") (2 "CR"))))
+      (if (not (and name eol)) mode-line-mule-info
+        (concat (bezel-chrome--field (nth 2 mode-line-mule-info) (concat " " name " "))
+                (bezel-chrome--field (mode-line-eol-desc) (concat " " eol " ")))))))
+
+(defun bezel-chrome--file-state ()
+  "Keep independent, fixed-width targets for read-only and modified state."
+  (if (not (and (bezel-chrome--svg-p) (equal mode-line-modified '("%1*" "%1+"))))
+      mode-line-modified
+    (let ((changed (buffer-modified-p)))
+      (concat
+       (bezel-chrome--field (car mode-line-modified)
+                            (if buffer-read-only "Read only" "Writable")
+                            (bezel-chrome--symbol (if buffer-read-only 'lock 'edit) 20))
+       (bezel-chrome--field
+        (cadr mode-line-modified) (if changed "Modified" "Unmodified")
+        (bezel-chrome--image
+         16 16 (if changed
+                   (format "<circle cx='8' cy='8' r='3.6' fill='%s'/>"
+                           (bezel-chrome--color 'num))
+                 (format "<circle cx='8' cy='8' r='3' fill='none' stroke='%s' stroke-width='1.1'/>"
+                         (bezel-chrome--color 'muted)))))))))
+
+(defun bezel-chrome--directory ()
+  "Keep the directory tooltip and call out remote files in plain language."
+  (if (not (and (bezel-chrome--svg-p) (equal mode-line-remote '("%1@"))
+                (stringp default-directory)))
+      mode-line-remote
+    (bezel-chrome--field (car mode-line-remote)
+                         (if (file-remote-p default-directory) " Remote  " "  "))))
+
+(defconst bezel-chrome--stock-slots
+  '(((:eval (bezel-chrome--encoding)) . mode-line-mule-info)
+    ((:eval (bezel-chrome--file-state)) . mode-line-modified)
+    ((:eval (bezel-chrome--directory)) . mode-line-remote)))
+
+(defun bezel-chrome--use-slots (slots &optional menu)
+  "Substitute SLOTS, saving enough state to undo each change separately."
+  (let ((format (append (mapcar (lambda (item) (or (car (rassoc item slots)) item))
+                                mode-line-format)
+                        (when menu (list menu)))))
+    (setq bezel-chrome--saved
+          (list (local-variable-p 'mode-line-format) mode-line-format
+                (copy-sequence format) slots menu))
+    (setq-local mode-line-format format)))
+
 (defun bezel-chrome--mode-line ()
   "Adapt the configured mode line, leaving package-specific formats alone."
   ;; The profile gives inactive windows a four-pixel custom box.  A local
@@ -250,14 +320,12 @@
                         (cons '(:eval (if (bezel-chrome--svg-p) (bezel-chrome--vc)
                                         (bound-and-true-p vc-mode)))
                               '(vc-mode vc-mode))))
-           (menu '("" (:eval (bezel-chrome--menu-button)) " "))
-           (format (append (mapcar (lambda (item) (or (car (rassoc item slots)) item))
-                                   mode-line-format)
-                           (list menu))))
-      (setq bezel-chrome--saved
-            (list (local-variable-p 'mode-line-format) mode-line-format
-                  (copy-sequence format) slots menu))
-      (setq-local mode-line-format format)))
+           (menu '("" (:eval (bezel-chrome--menu-button)) " ")))
+      (bezel-chrome--use-slots slots menu)))
+   ((and bezel-compact-mode (not bezel-chrome--saved)
+         mode-line-format (bezel-chrome--svg-p)
+         (eq mode-line-format (cadr (car (get 'mode-line-format 'standard-value)))))
+    (bezel-chrome--use-slots bezel-chrome--stock-slots))
    ((and (not bezel-compact-mode) bezel-chrome--saved)
     (pcase-let ((`(,local ,original ,installed ,slots ,menu) bezel-chrome--saved))
       (cond
@@ -267,10 +335,10 @@
        ;; If another mode extended the line, undo just our substitutions.
        ;; If it replaced the entire format, leave that replacement alone.
        ((and (proper-list-p mode-line-format)
-             (cl-some (lambda (item) (or (equal menu item) (assoc item slots))) mode-line-format))
+             (cl-some (lambda (item) (or (and menu (equal menu item)) (assoc item slots))) mode-line-format))
         (setq-local mode-line-format
                     (cl-loop for item in mode-line-format
-                             unless (equal item menu)
+                             unless (and menu (equal item menu))
                              collect (or (cdr (assoc item slots)) item))))))
     (setq bezel-chrome--saved nil))))
 

@@ -38,6 +38,9 @@ With nil, change only Bezel's palette for the current session."
 (defvar bezel--appearance nil
   "Session palette override, or nil to follow the base theme.")
 
+(defvar bezel--settings-changed-hook nil
+  "Functions called when a Bezel control changes outside the settings panel.")
+
 ;; Use family names without probing the display.  A daemon can load
 ;; this library before its first graphical frame exists.
 (defcustom bezel-mono-family

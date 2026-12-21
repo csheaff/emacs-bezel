@@ -13,7 +13,9 @@
 (defvar roost--tasks)
 (defvar roost--reading)
 (defvar roost-reading-mode-map)
-(defvar-local bezel-conversation--saved nil)
+(defvar-local bezel-conversation--saved nil
+  "Reader settings as (NAME LOCAL ORIGINAL INSTALLED), or (NAME) after edits.
+Entries are immutable because cloned readers can share the list.")
 (defvar-local bezel-conversation--overlays nil)
 (defvar-local bezel-conversation--marked nil)
 (defvar-local bezel-conversation--ranges nil)
@@ -124,13 +126,44 @@
                                                 (bezel-chrome--color 'accent)))))))
         (bezel-conversation--overlay a b 'line-prefix prefix 'wrap-prefix prefix)))))
 
-(defun bezel-conversation--reset ()
-  (mapc #'delete-overlay bezel-conversation--overlays)
+(defun bezel-conversation--layout ()
+  "Set the reader defaults once, leaving later local changes alone."
+  (pcase-dolist (`(,name ,value) '((display-line-numbers nil) (line-spacing 1)
+                                  (word-wrap t) (truncate-lines nil) (cursor-type (bar . 2))))
+    (unless (assq name bezel-conversation--saved)
+      (push (list name (local-variable-p name) (symbol-value name) value)
+            bezel-conversation--saved)
+      (set (make-local-variable name) value))))
+
+(defun bezel-conversation--owned-p (entry)
+  (and (cdr entry) (local-variable-p (car entry))
+       (eq (symbol-value (car entry)) (nth 3 entry))))
+
+(defun bezel-conversation--restore (entry)
+  (if (nth 1 entry)
+      (set (make-local-variable (car entry)) (nth 2 entry))
+    (kill-local-variable (car entry))))
+
+(defun bezel-conversation--reset (&optional restyling)
+  "Remove decorations and release settings still owned by this reader.
+When RESTYLING, remember which settings the user has taken over."
+  (dolist (ov bezel-conversation--overlays)
+    (when (eq (overlay-buffer ov) (current-buffer)) (delete-overlay ov)))
   (setq bezel-conversation--overlays nil)
-  (dolist (entry bezel-conversation--saved)
-    (if (nth 1 entry) (set (make-local-variable (car entry)) (nth 2 entry))
-      (kill-local-variable (car entry))))
-  (setq bezel-conversation--saved nil))
+  (let (edits)
+    (dolist (entry bezel-conversation--saved)
+      (cond ((bezel-conversation--owned-p entry) (bezel-conversation--restore entry))
+            (restyling (push (list (car entry)) edits))))
+    (setq bezel-conversation--saved edits)))
+
+(defun bezel-conversation--shared-p ()
+  "Return non-nil while another reader uses this text's role properties."
+  (let ((base (or (buffer-base-buffer) (current-buffer))))
+    (cl-some (lambda (buf)
+               (and (not (eq buf (current-buffer)))
+                    (eq base (or (buffer-base-buffer buf) buf))
+                    (buffer-local-value 'bezel-conversation--marked buf)))
+             (buffer-list))))
 
 (defun bezel-conversation--unmark ()
   "Remove private text properties without fetching the conversation again.
@@ -143,9 +176,12 @@ Keep only offsets and role symbols for restoring an unchanged SHR page."
           (bezel-conversation--runs
            key (lambda (a b role) (push (list a b key role) ranges))))
         (when ranges
-          (with-silent-modifications
-            (remove-list-of-text-properties (point-min) (point-max)
-                                            bezel-conversation--properties))
+          ;; Indirect readers share text.  Each keeps its own ranges for
+          ;; reactivation, and the last reader removes the shared marks.
+          (unless (bezel-conversation--shared-p)
+            (with-silent-modifications
+              (remove-list-of-text-properties (point-min) (point-max)
+                                              bezel-conversation--properties)))
           (setq bezel-conversation--ranges (cons (buffer-chars-modified-tick) ranges)))))
     (setq bezel-conversation--marked nil)))
 
@@ -169,7 +205,8 @@ Keep only offsets and role symbols for restoring an unchanged SHR page."
 (defun bezel-conversation--style (&rest _)
   "Rebuild presentation from role metadata without changing the transcript."
   (when (or bezel-conversation--saved (bound-and-true-p roost-reading-mode))
-    (bezel-conversation--reset)
+    (bezel-conversation--reset (and (bound-and-true-p bezel-compact-mode)
+                                    (bound-and-true-p roost-reading-mode)))
     (when (and (bound-and-true-p bezel-compact-mode)
                (bound-and-true-p roost-reading-mode)
                (eq major-mode 'special-mode))
@@ -178,13 +215,9 @@ Keep only offsets and role symbols for restoring an unchanged SHR page."
         (add-hook 'change-major-mode-hook #'bezel-conversation--leave nil t)))
     (when (and bezel-conversation--marked (bound-and-true-p bezel-compact-mode)
                (bound-and-true-p roost-reading-mode)
-               (eq major-mode 'special-mode) (display-graphic-p) (image-type-available-p 'svg)
+               (eq major-mode 'special-mode) (bezel-chrome--svg-p)
                (text-property-not-all (point-min) (point-max) 'bezel-conversation-part nil))
-      (setq bezel-conversation--saved
-            (mapcar (lambda (var) (list var (local-variable-p var) (symbol-value var)))
-                    '(display-line-numbers line-spacing word-wrap truncate-lines cursor-type)))
-      (setq-local display-line-numbers nil line-spacing 1 word-wrap t truncate-lines nil
-                  cursor-type '(bar . 2))
+      (bezel-conversation--layout)
       (save-excursion
         (save-match-data
           (goto-char (point-min))
@@ -214,14 +247,27 @@ Keep only offsets and role symbols for restoring an unchanged SHR page."
     (require 'shr)
     ;; Respect custom HTML handlers and let Roost select the native web view
     ;; on systems that have one. Never replace the user's reader backend.
-    (let ((shr-external-rendering-functions
+    (let ((edits
+           ;; Roost calls `special-mode' again on each SHR redraw.  Carry
+           ;; only user edits across that reset of buffer-local variables.
+           (when (buffer-live-p buffer)
+             (with-current-buffer buffer
+               (cl-loop for entry in bezel-conversation--saved
+                        for name = (car entry)
+                        unless (bezel-conversation--owned-p entry)
+                        collect (list name (local-variable-p name) (symbol-value name))))))
+          (shr-external-rendering-functions
            (append shr-external-rendering-functions
                    '((div . bezel-conversation--div) (code . bezel-conversation--code)
                      (pre . bezel-conversation--pre)))))
       (prog1 (funcall original buffer key result)
         (when (buffer-live-p buffer)
           (with-current-buffer buffer
-            (when (eq major-mode 'special-mode)
+            (when (and (eq major-mode 'special-mode) (bound-and-true-p roost-reading-mode))
+              (dolist (entry edits)
+                (bezel-conversation--restore entry)
+                (unless (assq (car entry) bezel-conversation--saved)
+                  (push (list (car entry)) bezel-conversation--saved)))
               (setq bezel-conversation--marked t bezel-conversation--ranges nil)
               (bezel-conversation--style))))))))
 

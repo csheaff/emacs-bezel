@@ -17,7 +17,8 @@
          (tab (faces fg bg)
            (style faces :family bezel-sans-family :height 120 :weight 'medium
                   :foreground (color fg) :background (color bg)
-                  :box nil :underline nil :overline nil :inverse-video nil)))
+                  :box (list :line-width 3 :color (color bg))
+                  :underline nil :overline nil :inverse-video nil)))
       ;; Give the optional frame tabs one geometry across hover, selection and
       ;; grouping.  Never turn the bar on or replace a user's tab formatter.
       (tab '(tab-bar tab-bar-tab-inactive tab-bar-tab-group-inactive
