@@ -5,6 +5,8 @@ lines, prompts and tools a common visual rhythm while keeping the editor
 compact. Code and terminals keep their text grid. Labels, headings and
 reading views use proportional type.
 
+[Design philosophy](DESIGN.md) · [Design review and Dot handoff](DOT-HANDOFF.md)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/workspace-dark.png">
   <img src="assets/workspace-light.png" alt="Bezel in GNU Emacs with the Roost sidebar, Ghostel and task inspector">
