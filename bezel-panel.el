@@ -87,6 +87,10 @@
                           (when age
                             (concat (bezel-chrome--icon 'clock clock -0.5 muted)
                                     (bezel-chrome--text age edge 11.5 11.5 muted 400 "end")))))))
+          ;; Only an extending face can suppress Roost's rule past the
+          ;; newline cell in the gap after the age.
+          (when (and age (eq (char-after end) ?\n))
+            (add-face-text-property end (1+ end) '(:underline nil :extend t)))
           t)))))
 
 (declare-function roost--light-behind "roost" (id face))
