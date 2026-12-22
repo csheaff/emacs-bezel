@@ -24,8 +24,8 @@
                    (magit-branch-current accent 120 semi-bold)
                    (magit-diff-file-heading fg 125 medium bar)
                    (magit-diff-file-heading-highlight fg 125 medium active)
-                   (magit-diff-hunk-heading muted 115 normal sub fixed)
-                   (magit-diff-hunk-heading-highlight muted 115 normal sub fixed)
+                   (magit-diff-hunk-heading muted 115 medium bar fixed)
+                   (magit-diff-hunk-heading-highlight accent 115 semi-bold wash fixed)
                    (magit-hash muted 115 normal nil fixed)))
     (cl-destructuring-bind (face role height weight &optional bg fixed) entry
       (when (facep face)

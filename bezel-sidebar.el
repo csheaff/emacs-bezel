@@ -40,8 +40,9 @@
    width 13 (format "<path d='M2 1v3.5q0 2.5 2.5 2.5H%d' fill='none' stroke='%s' stroke-linecap='round'/>"
                     (- width 4) (bezel-chrome--color 'quiet))))
 
-(defun bezel-sidebar--indicator (word tint)
-  "Return the image and width for a recognized state, keeping its text."
+(defun bezel-sidebar--indicator (word tint &optional limit)
+  "Return the image and width for a recognized state, keeping its text.
+LIMIT is the space left for a badge beside the complete task name."
   (let* ((case-fold-search nil)
          (age (when-let* (bezel-sidebar-show-activity
                           ((equal word "running"))
@@ -63,6 +64,10 @@
                             (t 4))))
          (symbol (bezel-sidebar--symbol word)))
     (when (or symbol bg)
+      ;; Trim at most three pixels per side, only if that avoids an
+      ;; ellipsis.  Keep the text centered on the same pixel grid.
+      (when (and bg limit (< limit width) (<= (- width limit) 6))
+        (cl-decf width (* 2 (ceiling (- width limit) 2))))
       (cons width
             (bezel-chrome--image
              width height
@@ -102,18 +107,19 @@ the full name from the task if proportional type buys back enough room."
               (word (substring-no-properties row start end))
               ((member word '("running" "ready" "stopped" "prompt" "permission"
                               "error" "failed" "crashed" "ci failed")))
-              (icon (bezel-sidebar--indicator word (get-text-property start 'roost-tint row))))
-    (let* ((suffix (or (next-single-property-change left 'face row gap) gap))
-           (current (memq 'roost-heading (ensure-list (get-text-property left 'face row))))
+              (name (alist-get 'name task))
+              (suffix (or (next-single-property-change left 'face row gap) gap))
+              ((and (stringp name)
+                    (string-prefix-p (string-remove-suffix "…" (substring-no-properties row left suffix)) name))))
+    (let* ((current (memq 'roost-heading (ensure-list (get-text-property left 'face row))))
            (weight (if current 'semi-bold 'normal))
-           (name (alist-get 'name task))
-           (indent (if (> left 1) (+ 7 (* 7 (1- left))) 7))
-           (at (- room 4 (car icon)))
-           (id (substring row suffix gap))
-           (id-width (bezel-sidebar--measure id 110))
-           (budget (- at indent 6 id-width)))
-      (when (and (stringp name) (> budget 24)
-                 (string-prefix-p (string-remove-suffix "…" (substring-no-properties row left suffix)) name))
+           (indent (* 7 left))
+           (space (- room 4 indent 6 (bezel-sidebar--measure (substring row suffix gap) 110)))
+           (limit (when (and current (equal word "prompt") (= suffix gap))
+                    (- space (bezel-sidebar--measure name 125 weight))))
+           (icon (bezel-sidebar--indicator word (get-text-property start 'roost-tint row) limit)))
+      (when-let* (icon (at (- room 4 (car icon)))
+                  (budget (- space (car icon))) ((> budget 24)))
         (let ((title (bezel-sidebar--fit name budget 125 weight)))
           (add-face-text-property left suffix
                                   (list :family bezel-sans-family :height 125 :weight weight
