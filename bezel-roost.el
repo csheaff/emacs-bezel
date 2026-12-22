@@ -171,10 +171,15 @@ The remapped sidebar face may fit more columns than the frame font."
       (save-excursion
         (goto-char (point-min))
         (while (re-search-forward " +\\(\\+\\)$" nil t)
-          (let ((plus (match-beginning 1)) (start (match-beginning 0)))
-            (when (or (button-at plus) (get-text-property plus 'roost-project))
-              (let ((a (line-beginning-position)))
-                (add-face-text-property a (1+ plus) '(:underline nil))
+          (let* ((plus (match-beginning 1)) (start (match-beginning 0))
+                 (button (button-at plus)))
+            (when (or button (get-text-property plus 'roost-project))
+              (let ((a (line-beginning-position)) (end (1+ plus)))
+                (add-face-text-property a end '(:underline nil))
+                ;; Roost rules the newline after a heading button.  Only
+                ;; extending faces override the rule beyond the last cell.
+                (when (and button (eq (char-after end) ?\n))
+                  (add-face-text-property end (1+ end) '(:underline nil :extend t)))
                 (unless (and width (bezel-sidebar--project a start plus width))
                   (put-text-property start plus 'display
                                      '(space :align-to (- right 2))))))))
