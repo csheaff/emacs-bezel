@@ -17,13 +17,19 @@
 
 (defun bezel-magit--faces ()
   "Use interface type for headings and the editor grid for code and ranges."
+  ;; Magit also uses this highlight on fixed-width diffstat rows.
+  ;; Keep the underlying font and the addition and deletion colors.
+  (when (facep 'magit-diff-file-heading-highlight)
+    (push (face-remap-add-relative
+           'magit-diff-file-heading-highlight
+           (list :background (bezel-chrome--color 'active) :extend t))
+          bezel-magit--cookies))
   (dolist (entry '((magit-section-heading fg 130 semi-bold)
                    (magit-section-child-count muted 120 normal)
                    (magit-branch-local fn 120 medium)
                    (magit-branch-remote str 120 medium)
                    (magit-branch-current accent 120 semi-bold)
                    (magit-diff-file-heading fg 125 medium bar)
-                   (magit-diff-file-heading-highlight fg 125 medium active)
                    (magit-diff-hunk-heading muted 115 medium bar fixed)
                    (magit-diff-hunk-heading-highlight accent 115 semi-bold wash fixed)
                    (magit-hash muted 115 normal nil fixed)))
