@@ -22,13 +22,23 @@ the permissions of the active task for any repository or computer actions.
 
 ## Where we left off
 
-The reference revision is [36c348a](https://github.com/csheaff/emacs-bezel/commit/36c348a3a5d68dc8aa1a318c21ff7c8040401729).
-Start from current `main` and check what has changed since that revision.
-At handoff, Bezel 0.3.0 passed 125 ERT tests and a fresh package install.
-The GUI checks used GNU Emacs 32.0.50 on macOS. Emacs 30.1 is the declared
-minimum. Its missing modified-tab control was simulated in tests. Actual
-Emacs 30, other platforms and arbitrary third-party themes remain open
-verification work.
+The reference screenshots are from [36c348a](https://github.com/csheaff/emacs-bezel/commit/36c348a3a5d68dc8aa1a318c21ff7c8040401729).
+Start from current `main`, not those historical pixels.
+
+- [PR #1](https://github.com/csheaff/emacs-bezel/pull/1) removed the two
+  stray marks at the project-add control and inspector age. Both were
+  exposed parts of extending underlines at line ends, not intended rules.
+- [PR #2](https://github.com/csheaff/emacs-bezel/pull/2) preserved the
+  full current task title when a small amount of badge padding made it fit,
+  and made ordinary and current Magit hunks visually distinct. The
+  compact row count, targets and code/terminal grid stayed unchanged.
+
+The combined changes were checked in light and dark on native macOS
+Emacs. On December 23, 2026, `make check` passed all 125 ERT
+tests plus package installation and startup on actual GNU Emacs 30.1
+(headless Linux), at [bac42ae](https://github.com/csheaff/emacs-bezel/commit/bac42ae3fe21e81e448d6b9685e57f1a69d592a5).
+A graphical Emacs 30.1, other graphical platforms and arbitrary
+third-party themes still need live verification.
 
 The [local comparison page](assets/compare.html) opens directly from a
 checkout. It shows real GNU Emacs captures with sample data. The images
@@ -44,30 +54,28 @@ are a fixed reference. Editing Lisp does **not** update them.
 These measurements belong to one configuration. Compare like with like
 before treating a difference as a regression.
 
-## First assignment for Codex
+## Next assignment for Codex
 
-**Investigate two small stray lines in the Roost workspace.** Reproduce
-them with sample tasks at the same display scale. In the 2560 × 1488
-workspace PNGs, look just below and to the right of the first project’s
-`+` and immediately right of the inspector age. The marks are near
-`(400, 118)` and `(2536, 66)` in image pixels from the top left. Check
-both dashboard captures too.
+**Review a committed branch in Magit.** In a disposable Git repository,
+make a topic branch that changes two files, with two separated hunks in
+one file. Advance the base branch independently and leave one uncommitted
+edit in the topic worktree. Use Magit's `d r` and enter `main...HEAD`.
+The committed branch diff should show the topic changes alone, not the
+base-only change or the uncommitted edit.
 
-One hypothesis is that an underline continues across a newline after the
-preceding text is displayed as an image. Trace the text properties at
-each line end in `bezel-roost--projects` and `bezel-panel--context`.
-Compare with the original Roost rendering. Test the two locations
-independently. If the cause is confirmed, limit the change to the
-affected spans. Preserve intentional dividers, click targets, help text
-and pane resizing. Check light, dark, narrow panes, both row sizes and
-mode off. Report what you observed even if no change is warranted.
+Compare stock Magit and Bezel at the same width, in light and dark.
+Check jumping from the diffstat to a file, folding/reopening headers and
+hunks by mouse, jumping between hunks by keyboard, and visiting the
+correct revision. Include one narrow split. Distinguish physical mouse
+input from simulated events, and local responsiveness from SSH latency.
+If these checks pass, leave the design alone.
 
-Then review the sidebar's selected `Search shortcuts` row against its
-unselected version. The actions menu takes up title space. Check that
-the full name remains discoverable, `Prompt` and `Permission` remain
-legible, and the two `Index rebuild` IDs still distinguish those tasks.
-Follow this with an editor pass through completions, Help, Dired and
-Magit. Give the ordinary editing workflow equal attention.
+Check Prompt and Permission badge legibility and duplicate task IDs in
+the next sidebar pass. Then review stock completions, Help and Dired one
+at a time; give the ordinary editing workflow equal attention. The screenshot references
+remain useful for regression checks: the old project-add and inspector
+age artifacts are near (400, 118) and (2536, 66) in the 2560 × 1488
+workspace images. Reproduce against current code before acting.
 
 ## Find the code
 
