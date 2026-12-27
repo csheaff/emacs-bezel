@@ -36,9 +36,10 @@
     ("stopped" "<path d='M4.4 3v6 M7.6 3v6'/>")))
 
 (defun bezel-sidebar--branch (width)
+  "Draw one elbow in the last two columns of the existing WIDTH."
   (bezel-chrome--image
-   width 13 (format "<path d='M2 1v3.5q0 2.5 2.5 2.5H%d' fill='none' stroke='%s' stroke-linecap='round'/>"
-                    (- width 4) (bezel-chrome--color 'quiet))))
+   width 13 (format "<path d='M%d 1v3.5q0 2.5 2.5 2.5H%d' fill='none' stroke='%s' stroke-linecap='round'/>"
+                    (max 2 (- width 12)) (- width 4) (bezel-chrome--color 'quiet))))
 
 (defun bezel-sidebar--indicator (word tint &optional limit)
   "Return the image and width for a recognized state, keeping its text.
