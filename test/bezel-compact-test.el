@@ -116,6 +116,15 @@
                    "Offline route preview"))
     (should (equal (bezel-sidebar--fit "Uninterrupted" 35 125 'normal) "Uninte…"))))
 
+(ert-deftest bezel-sidebar-elbows-follow-nesting ()
+  (cl-letf (((symbol-function 'bezel-chrome--image) #'list))
+    (dolist (width '(14 28 42))
+      (pcase-let ((`(,w ,h ,path) (bezel-sidebar--branch width)))
+        (should (= w width))
+        (should (= h 13))
+        (should (string-search (format "M%d " (- width 12)) path))
+        (should (string-search (format "H%d'" (- width 4)) path))))))
+
 (ert-deftest bezel-sidebar-counts-tasks-once-per-project ()
   (with-temp-buffer
     (insert "local · folio +\n"
