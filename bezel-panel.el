@@ -332,17 +332,44 @@ Keep warnings, extra metadata and unfamiliar sections in their original layout."
         (delete-region (point) end)
         (insert label totals)))))
 
+(defun bezel-panel--file-rows (start end width)
+  "Lay out the visible file rows before Roost restores point by column."
+  (let ((removed 15))
+    (goto-char start)
+    (while (re-search-forward "−[0-9]+$" end t)
+      (when (bezel-panel--has (match-beginning 0) 'roost-diff-removed)
+        (setq removed (max removed (string-pixel-width (match-string 0))))))
+    (goto-char start)
+    (while (< (point) end)
+      (let* ((a (point)) (b (line-end-position)) (path (+ a 2)))
+        (cond
+         ((and (looking-at-p "    Committed$") (bezel-panel--has (+ a 4) 'roost-dim))
+          ;; Only the first group is a disclosure button.
+          (bezel-panel--type a b 'muted 120 'medium)
+          (put-text-property a (+ a 4) 'display '(space :width (19))))
+         ((and (< path b) (looking-at-p "  ") (bezel-panel--has path 'roost-field)
+               (button-at path))
+          (let ((help (get-text-property path 'help-echo))
+                (gap (next-single-property-change path 'button nil b)))
+            (when (and (stringp help) (string-suffix-p "\nmouse-1: show its changes" help)
+                       (not (text-property-not-all a path 'keymap nil))
+                       (not (text-property-not-all gap b 'keymap nil)))
+              (bezel-panel--file a b path width removed))))))
+      (forward-line 1))))
+
 (defun bezel-panel--group-files (original task columns)
-  "Save a line only when the same commit state applies to every file."
+  "Fit the file list and join its disclosure to the summary for a single group."
   (let* ((start (point)) (result (funcall original task columns))
          (files (alist-get 'files task)))
     (when (and (< start (point)) files (eq major-mode 'roost-task-info-mode)
                (display-graphic-p) (image-type-available-p 'svg))
-      (when-let* ((width (bezel-panel--width)) ((>= width 255)))
-        (let ((local (lambda (file) (or (alist-get 'uncommitted file) (alist-get 'untracked file)))))
-          (when (or (seq-every-p local files) (not (seq-some local files)))
-            (save-excursion
-              (save-match-data
+      (when-let* ((width (bezel-panel--width)))
+        (save-excursion
+          (save-match-data
+            (bezel-panel--file-rows start (point) width)
+            (let ((local (lambda (file) (or (alist-get 'uncommitted file) (alist-get 'untracked file)))))
+              (when (and (>= width 255)
+                         (or (seq-every-p local files) (not (seq-some local files))))
                 (goto-char start)
                 (forward-line -1)
                 (bezel-panel--join-files width)))))))
@@ -363,54 +390,78 @@ Keep warnings, extra metadata and unfamiliar sections in their original layout."
               (button (button-at path)))
     (button-activate button)))
 
-(defun bezel-panel--file (a b path width)
-  "Emphasize the basename and extend pointer access without changing the button."
+(defun bezel-panel--fit-path (path end room)
+  "Fit the button in ROOM pixels, keeping the filename and original text."
+  (when (> (string-pixel-width (buffer-substring path end)) room)
+    (let* ((dots (propertize "…" 'face (get-text-property path 'face)))
+           (lo path) (hi end))
+      (while (> (- hi lo) 1)
+        (let ((mid (/ (+ lo hi) 2)))
+          (if (<= (string-pixel-width (concat dots (buffer-substring mid end))) room)
+              (setq hi mid)
+            (setq lo mid))))
+      ;; Keep a combining mark with its base character in the hidden prefix.
+      (while (and (< hi end) (memq (get-char-code-property (char-after hi) 'general-category)
+                                  '(Mn Mc Me)))
+        (setq hi (1+ hi)))
+      ;; On exceptionally small panes, prefer wrapping to hiding the whole name.
+      (when (< hi end)
+        (put-text-property path hi 'display dots)))))
+
+(defun bezel-panel--file (a b path width &optional removed)
+  "Style the path button.  REMOVED reserves pixels for a file list's deletions."
   (let* ((end (next-single-property-change path 'button nil b))
          (help (get-text-property path 'help-echo))
          (slash (save-excursion (goto-char end) (search-backward "/" path t))))
     (bezel-panel--type path end 'fg 125)
     (when slash (bezel-panel--type path (1+ slash) 'muted 125))
-    (when (and (= (- path a) 2) (>= width 245))
-      (put-text-property a path 'display '(space :width (19)))
-      (when (and (stringp help) (string-suffix-p "\nmouse-1: show its changes" help)
-                 (not (text-property-not-all a path 'keymap nil))
-                 (not (text-property-not-all end b 'keymap nil))
-                 (< (+ 58 (string-pixel-width (buffer-substring path end))
-                       (bezel-panel--measure end b 120)) width))
+    (when (and (= (- path a) 2) (or removed (>= width 245)))
+      (put-text-property a path 'display '(space :width (19))))
+    (when removed
+      (let ((props (list 'keymap bezel-panel--file-map 'pointer 'hand 'help-echo help)))
+        (bezel-panel--type (if slash (1+ slash) path) end 'fg 125 'medium)
+        (add-text-properties a path props)
+        (add-text-properties end b props)
+        (put-text-property a b 'mouse-face 'highlight))
+      ;; In narrow panels spend the icon gutter on every filename instead.
+      (when (>= width 320)
         (let* ((name (buffer-substring-no-properties path end))
-               (props (list 'keymap bezel-panel--file-map 'pointer 'hand 'help-echo help))
                (kind (cond ((string-match-p "\\(?:^\\|/\\)tests?/" name) 'test)
                            ((string-match-p "\\.el$" name) 'code)
                            (t 'file))))
-          (bezel-panel--type (if slash (1+ slash) path) end 'fg 125 'medium)
-          (add-text-properties a path props)
-          (add-text-properties end b props)
-          (put-text-property a b 'mouse-face 'highlight)
           (put-text-property a path 'display
                              (bezel-chrome--image 38 15
                                (bezel-chrome--icon kind 19 -0.5 (bezel-chrome--color 'muted)))))))
+    (when (< end b)
+      (bezel-panel--counts a b end width 0 removed))
     end))
 
-(defun bezel-panel--counts (a b gap width inset)
+(defun bezel-panel--counts (a b gap width inset &optional removed)
   "Right-align the counts after GAP in an available WIDTH of pixels.
-Measure both fields independently to keep the ones digits aligned."
+For a file list, reserve REMOVED pixels for deletions and fit the path."
   (let* ((first (save-excursion (goto-char gap) (skip-chars-forward " " b) (point)))
          (last (next-single-property-change first 'face nil b))
          (negative (and (< (1+ last) b) (= (char-after last) 32)
                         (bezel-panel--has (1+ last) 'roost-diff-removed)))
          (right (- width 5))
          (del (and negative (string-pixel-width (buffer-substring (1+ last) b))))
-         (start (- right (string-pixel-width (buffer-substring first last))
-                   (if del (+ 10 (max 15 del)) 0))))
-    (when (and (< gap first b) (or negative (= last b))
-               (< (+ (string-pixel-width (buffer-substring a gap)) inset 6) start))
-      (put-text-property gap first 'display `(space :align-to (,start)))
-      (when del
-        (when (equal (buffer-substring-no-properties (1+ last) b) "−0")
-          (add-face-text-property (1+ last) b (list :foreground (bezel-chrome--color 'quiet))))
-        (when (equal (buffer-substring-no-properties first last) "+0")
-          (add-face-text-property first last (list :foreground (bezel-chrome--color 'quiet))))
-        (put-text-property last (1+ last) 'display `(space :align-to (,(- right del))))))))
+         ;; The binary label inherits the panel's remapped UI font.
+         (amount (if (and removed (bezel-panel--has first 'roost-dim))
+                     (bezel-panel--measure first last 120)
+                   (string-pixel-width (buffer-substring first last))))
+         (start (- right amount (if del (+ 10 (max (or removed 15) del)) 0))))
+    (when (and (< gap first b) (or negative (= last b)))
+      (when removed
+        (let ((path (+ a 2)))
+          (bezel-panel--fit-path path gap (- start (string-pixel-width (buffer-substring a path)) 7))))
+      (when (< (+ (string-pixel-width (buffer-substring a gap)) inset 6) start)
+        (put-text-property gap first 'display `(space :align-to (,start)))
+        (when del
+          (when (equal (buffer-substring-no-properties (1+ last) b) "−0")
+            (add-face-text-property (1+ last) b (list :foreground (bezel-chrome--color 'quiet))))
+          (when (equal (buffer-substring-no-properties first last) "+0")
+            (add-face-text-property first last (list :foreground (bezel-chrome--color 'quiet))))
+          (put-text-property last (1+ last) 'display `(space :align-to (,(- right del)))))))))
 
 (defun bezel-panel--prose (a b width &optional section)
   "Prefer a sentence break when a short answer fits on two lines."
@@ -804,6 +855,9 @@ Keep Roost's heading in the buffer and keep it visible for longer exchanges."
      ((and (memq toggle '(reply prompt latest-prompt)) (>= width 255))
       (bezel-panel--type a b 'accent 120 'medium)
       (put-text-property a b 'line-prefix (propertize " " 'display '(space :width (19)))))
+     ((and (eq toggle 'files) (looking-at-p "  ▾ \\(Uncommitted\\|Committed\\)$"))
+      (bezel-panel--type a b 'muted 120 'medium)
+      (put-text-property a (+ a 4) 'display (bezel-chrome--symbol 'expand 19)))
      ((and toggle (memq toggle '(prompts details files)))
       (let ((p (save-excursion (goto-char a) (skip-chars-forward " " b) (point))))
         (when (and (< p b) (memq (char-after p) '(?▸ ?▾)))
@@ -825,9 +879,9 @@ Keep Roost's heading in the buffer and keep it visible for longer exchanges."
       ;; Check results and pull request state share the file and reply inset.
       (let ((indent (propertize " " 'display '(space :width (19)))))
         (add-text-properties a b (list 'line-prefix indent 'wrap-prefix indent))))
-     (file-row
-      (let ((gap (bezel-panel--file a b file width)))
-        (when (< gap b) (bezel-panel--counts a b gap width 0))))
+     ;; Other field buttons, such as agent worktrees, use the ordinary layout.
+     ((and file-row (not (eq (get-text-property a 'keymap) bezel-panel--file-map)))
+      (bezel-panel--file a b file width))
      ((and (bezel-panel--has a 'roost-dim)
            (looking-at "[0-9]+ files? ")
            (bezel-panel--has (match-end 0) 'roost-diff-added))
