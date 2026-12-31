@@ -834,6 +834,23 @@ Keep Roost's heading in the buffer and keep it visible for longer exchanges."
                do (put-text-property pos end 'wrap-prefix (propertize " " 'display '(space :width (19)))))
       t)))
 
+(defun bezel-panel--brief-row (a b width)
+  "Align wrapped brief values and preserve Roost's emphasis on open questions."
+  (when-let* (((bezel-panel--has a 'roost-dim))
+              (gap (text-property-not-all a b 'display nil))
+              ((eq (car-safe (get-text-property gap 'display)) 'space))
+              (value (next-single-property-change gap 'display nil b))
+              ((< a gap value b))
+              ((bezel-panel--has value 'roost-prose)))
+    (when (>= width 250)
+      (put-text-property gap value 'display `(space :align-to (,bezel-panel--value-x)))
+      (add-text-properties
+       a b (list 'line-prefix (propertize " " 'display '(space :width (19)))
+                 'wrap-prefix (propertize " " 'display `(space :width (,bezel-panel--value-x))))))
+    (when (bezel-panel--has value 'roost-status-permission)
+      (add-face-text-property value b '(:weight semi-bold)))
+    t))
+
 (defun bezel-panel--line (a b width details section)
   (let* ((toggle (get-text-property a 'roost-toggle))
          (buttons (text-property-not-all a b 'roost-key-command nil))
@@ -869,6 +886,7 @@ Keep Roost's heading in the buffer and keep it visible for longer exchanges."
      ((get-text-property a 'bezel-panel-field) (bezel-panel--field-style a b width))
      ((and details (> a details) (>= width 250)) (bezel-panel--detail a b))
      ((bezel-panel--has a 'roost-label) (bezel-panel--heading a b width))
+     ((and (eq section 'brief) (bezel-panel--brief-row a b width)))
      ((and (bezel-panel--has a 'roost-prose) (>= width 250)
            (equal (get-text-property a 'line-prefix) "  "))
       (save-excursion
@@ -914,6 +932,7 @@ Keep Roost's heading in the buffer and keep it visible for longer exchanges."
                        (setq section 'prompts))
                       ((bezel-panel--has (point) 'roost-label)
                        (setq section (cond ((looking-at-p "Agent's latest reply") 'reply)
+                                           ((looking-at-p "Where it stands  ") 'brief)
                                            ((looking-at-p "Your latest prompt$")
                                             (setq latest (point)) 'prompts))))
                       ((or (eq (point) details) (get-text-property (point) 'roost-key-command))
