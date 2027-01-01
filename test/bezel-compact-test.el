@@ -490,7 +490,7 @@
         (if urgent
             (progn
               (should (equal (get-text-property 6 'display row) '(space :align-to (46))))
-              (should (string-search (bezel-chrome--color (if (equal state "failed") 'bad 'num))
+              (should (string-search (bezel-chrome--color (if (equal state "failed") 'bad 'warn))
                                      (get-text-property 7 'display row))))
           (should-not (get-text-property 7 'display row)))))))
 
@@ -562,9 +562,21 @@
           (bezel-dashboard--changes narrow 0 (length narrow) 400)
           (should-not (text-property-not-all 0 (length narrow) 'display nil narrow)))))))
 
+(ert-deftest bezel-dashboard-diff-aligns-counts-before-ahead-marker ()
+  (bezel-test-dashboard-images
+    (let* ((text "2 files +35 −4 · ↑1  ")
+           (row (propertize text 'roost-task 'sample))
+           (marker (string-search " · " text)))
+      (bezel-dashboard--changes row 0 (length row) 400)
+      (should (equal row text))
+      (should (string-search "+35" (get-text-property (string-search "+" text) 'display row)))
+      (should (string-search "−4" (get-text-property (1- marker) 'display row)))
+      (should-not (text-property-not-all marker (length row) 'display nil row))
+      (should-not (text-property-not-all 0 (length row) 'roost-task 'sample row)))))
+
 (ert-deftest bezel-dashboard-diff-retains-extended-or-truncated-summaries ()
   (bezel-test-dashboard-images
-    (dolist (text '("1 file +1 −2  " "1 file           " "3 files +42 −2 · ↑1   "
+    (dolist (text '("1 file +1 −2  " "1 file           " "3 files +42 −2 · ↑…   "
                     "10 files +4 −2 · uncommitted · ↑3  " "3 files +7 −2345   "
                     "on branch · 2 files +8 −7  " "2 files +25 −…   " "3 new files       "))
       (let ((row (copy-sequence text)))

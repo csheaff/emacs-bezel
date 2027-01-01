@@ -50,8 +50,7 @@
   "Line up counts on the right, with a faint rule after the project path."
   (let* ((tasks (format "%d task%s" count (if (= count 1) "" "s")))
          (wait (format "%d waiting" waiting))
-         (h (if bezel-compact-roomier-tasks 15 13))
-         (w (+ 14 (bezel-sidebar--measure wait 110 'medium)))
+         (w (+ 8 (bezel-sidebar--measure wait 115)))
          (right (- width 10))
          (badge (- right w))
          (left (- badge 12 (bezel-sidebar--measure tasks 115)))
@@ -69,11 +68,8 @@
                         rule (bezel-chrome--color 'line))
                 (bezel-chrome--text tasks (- badge begin 12) 11.5
                                      11.5 muted 400 "end")
-                (format "<rect x='%d' y='%d' width='%d' height='%d' rx='4' fill='%s'/>"
-                        (- badge begin) (/ (- 15 h) 2) w h (bezel-chrome--color (if (> waiting 0) 'wash 'sub)))
-                (bezel-chrome--text wait (+ (- badge begin) (/ w 2.0)) 10
-                                     10.5 (if (> waiting 0) (bezel-chrome--color 'accent) muted)
-                                     500 "middle")))))
+                (format "<circle cx='%d' cy='7.5' r='.8' fill='%s'/>" (- badge begin 5) muted)
+                (bezel-chrome--text wait (- right begin) 11.5 11.5 muted 400 "end")))))
         (overlay-put ov 'evaporate t)
         (overlay-put ov 'after-string
                      (concat (propertize " " 'display `(space :align-to (,begin)))
@@ -86,7 +82,7 @@
          (label (buffer-substring-no-properties a end))
          (path-end (if (and (< end b) (bezel-panel--has end 'roost-dim))
                        (next-single-property-change end 'face nil b) end)))
-    (add-face-text-property a (min (point-max) (1+ b)) '(:underline nil))
+    (add-face-text-property a (min (point-max) (1+ b)) '(:underline nil :extend t))
     (bezel-panel--type a end 'fg 135 'semi-bold)
     (bezel-panel--type end path-end 'muted 115)
     ;; Long, ambiguous and unreachable headings retain all native annotations.
@@ -95,10 +91,9 @@
                (string-match "\\`\\([^·\n]+\\) · \\([^·\n]+\\)\\'" label))
       (let* ((host (match-string 1 label)) (project (match-string 2 label))
              (info (bezel-dashboard--group-info))
-             (active (nth 2 info))
              (muted (bezel-chrome--color 'muted))
-             (ink (bezel-chrome--color (if active 'accent 'fg)))
-             (host-x (+ 43 (bezel-sidebar--measure project 135 'semi-bold)))
+             (ink (bezel-chrome--color 'fg))
+             (host-x (+ 24 (bezel-sidebar--measure project 135 'semi-bold)))
              (w (+ host-x (bezel-sidebar--measure host 115) 6))
              (used (+ w (bezel-panel--measure end b 115))))
         (when (< used (- width 12))
@@ -108,10 +103,9 @@
                  'display
                  (bezel-chrome--image
                   w 19
-                  (concat (bezel-chrome--icon 'folder 3 2.5 (if active ink muted))
-                          (bezel-chrome--text project 28 15 13.5 ink 600)
-                          (format "<circle cx='%d' cy='10.5' r='1' fill='%s'/>" (- host-x 7) muted)
-                          (bezel-chrome--text host host-x 15 11.5 muted)))))
+                  (concat (bezel-chrome--text project 7 14 13.5 ink 600)
+                          (format "<circle cx='%d' cy='10' r='.8' fill='%s'/>" (- host-x 8) muted)
+                          (bezel-chrome--text host host-x 14 11.5 muted)))))
           (when (> width 600)
             (bezel-dashboard--total b width used (car info) (cadr info))))))))
 
@@ -135,25 +129,17 @@
   (let* ((plural (and (> n 1) (member word '("prompt" "permission"))))
          (label (format "%d %s%s" n word (if plural "s" "")))
          (mid (/ h 2.0))
-         (icon (if (equal word "seen")
-                   "<path d='M1 6Q6 -1 11 6Q6 13 1 6Z'/><circle cx='6' cy='6' r='1.4'/>"
-                 (bezel-sidebar--symbol word))))
+         (icon (and (member word '("running" "ready" "stopped" "seen"))
+                    (bezel-dashboard--mark word))))
     (if icon
-        (let ((color (bezel-chrome--color
-                      (pcase word ("running" 'fn) ("ready" 'good) (_ 'muted)))))
+        (let ((color (bezel-chrome--color 'muted)))
           (cons (+ 15 (bezel-sidebar--measure label 115 'medium))
                 (concat (bezel-sidebar--glyph icon mid color)
                         (bezel-chrome--text label 15 (+ mid 3.5) 11.5 color 500))))
-      (let* ((face (roost--status-word-face word))
-             (bg (roost--tint face))
-             (size (if (< h 15) 10.5 11))
-             (offset (if (equal word "failed") 4 3))
-             (w (+ 14 (bezel-sidebar--measure label 110 'medium))))
-        (cons w (concat
-                 (when bg
-                   (format "<rect width='%d' height='%d' rx='4' fill='%s'/>" w h bg))
-                 (bezel-chrome--text label (/ w 2.0) (+ mid offset (- size 11))
-                                      size (face-foreground face nil t) 500 "middle")))))))
+      (let ((face (roost--status-word-face word)))
+        (cons (+ 6 (bezel-sidebar--measure label 115 'medium))
+              (bezel-chrome--text label 0 (+ mid 3.5) 11.5
+                                  (face-foreground face nil t) 500))))))
 
 (defun bezel-dashboard--summary (a b width)
   "Place related counts together without adding a line or changing the text."
@@ -256,10 +242,8 @@ Keep draft faces, review annotations and closed or merged text intact."
           (put-text-property
            start (if check (+ start (length number)) (- end 2)) 'display
            (bezel-chrome--image
-            w h (concat (format "<rect width='%d' height='%d' rx='4' fill='%s'/>"
-                                w h (bezel-chrome--color 'wash))
-                        (bezel-chrome--text number center (+ mid 4) 11.5
-                                             (bezel-chrome--color 'accent) 500 "middle")))
+            w h (bezel-chrome--text number center (+ mid 4) 11.5
+                                     (bezel-chrome--color 'muted) 500 "middle"))
            row)
           (when check
             (put-text-property
@@ -270,16 +254,16 @@ Keep draft faces, review annotations and closed or merged text intact."
                                                 (bezel-chrome--color (cadr check)))))
              row)))))))
 
-(defun bezel-dashboard--diff-count (label role h)
+(defun bezel-dashboard--diff-count (label h)
   "Align the units digit of signed LABEL, keeping zero less prominent."
   (bezel-chrome--image
    33 h (bezel-chrome--text label 32 (+ (/ h 2.0) 3.5) 11.5
                              (bezel-chrome--color
-                              (if (equal (substring label 1) "0") 'quiet role))
+                              (if (equal (substring label 1) "0") 'quiet 'muted))
                              500 "end")))
 
 (defun bezel-dashboard--changes (row start end x)
-  "Align file and line counts, preserving Roost's uncommitted marker."
+  "Align file and line counts, preserving an uncommitted or ahead marker."
   (let* ((plain (substring-no-properties row start end))
          (width (* (frame-char-width) (- end start))))
     (add-face-text-property start end (list :foreground (bezel-chrome--color 'muted)) t row)
@@ -288,7 +272,7 @@ Keep draft faces, review annotations and closed or merged text intact."
                (display-graphic-p) (image-type-available-p 'svg)
                (string-match (concat "\\`\\([0-9]\\{1,2\\}\\) \\(files?\\) "
                                      "\\(\\+[0-9]\\{1,3\\}\\) \\(−[0-9]\\{1,3\\}\\)"
-                                     "\\( · uncommitted\\)? *\\'") plain)
+                                     "\\( · \\(?:uncommitted\\|↑[0-9]+\\)\\)? *\\'") plain)
                (or (not (match-beginning 5))
                    (>= width (+ 116 (save-match-data
                                       (bezel-sidebar--measure (match-string 5 plain) 115))))))
@@ -307,10 +291,10 @@ Keep draft faces, review annotations and closed or merged text intact."
                        (bezel-chrome--text unit 17 baseline 11.5 (bezel-chrome--color 'muted))))
          row)
         (bezel-dashboard--align row files (1+ files) (+ x 40))
-        (put-text-property (1+ files) plus 'display (bezel-dashboard--diff-count add 'good h) row)
+        (put-text-property (1+ files) plus 'display (bezel-dashboard--diff-count add h) row)
         (bezel-dashboard--align row plus (1+ plus) (+ x 74))
         (put-text-property (1+ plus) (or suffix (- end 2)) 'display
-                           (bezel-dashboard--diff-count del 'bad h) row)
+                           (bezel-dashboard--diff-count del h) row)
         (when suffix (bezel-roost--type row suffix (- end 2) 115))))))
 
 (defconst bezel-dashboard--agents
@@ -363,7 +347,7 @@ Keep draft faces, review annotations and closed or merged text intact."
     (when (and urgent (display-graphic-p) (image-type-available-p 'svg)
                (>= start 2) (eq (aref row (1- start)) 32) (eq (aref row (- start 2)) 32))
       (let* ((h (if bezel-compact-roomier-tasks 15 13))
-             (role (if (member state '("prompt" "permission")) 'num 'bad)))
+             (role (if (member state '("prompt" "permission")) 'warn 'bad)))
         (bezel-dashboard--align row (- start 2) (1- start) (- (* column (frame-char-width)) 10))
         (put-text-property
          (1- start) start 'display
@@ -423,6 +407,7 @@ Keep draft faces, review annotations and closed or merged text intact."
   "Return the 12-pixel line symbol for WORD. Keep the sidebar's state shapes."
   (or (bezel-sidebar--symbol word)
       (pcase word
+        ("seen" "<path d='M1 6Q6 -1 11 6Q6 13 1 6Z'/><circle cx='6' cy='6' r='1.4'/>")
         ("prompt" (concat "<path d='M3.3 1.7h5.4q1.7 0 1.7 1.7v3.2q0 1.7-1.7 1.7H6"
                           "l-2.7 2.1V8.3q-1.7 0-1.7-1.7V3.4q0-1.7 1.7-1.7Z M4.5 5h3'/>"))
         ("permission" (concat "<rect x='2' y='5' width='8' height='5.2' rx='1.4'/>"
@@ -435,9 +420,7 @@ Keep draft faces, review annotations and closed or merged text intact."
   (let* ((h (if bezel-compact-roomier-tasks 15 13))
          (mid (/ h 2.0))
          (bg (and tint (roost--tint tint)))
-         (fg (if tint (face-foreground tint nil t)
-               (bezel-chrome--color
-                (pcase word ("running" 'fn) ("ready" 'good) (_ 'muted)))))
+         (fg (if tint (face-foreground tint nil t) (bezel-chrome--color 'muted)))
          (label (unless (equal word "running")
                   (if (equal word "ci failed") "CI failed" (capitalize word))))
          (size (if (and bg (not bezel-compact-roomier-tasks)) 10.5 11))
@@ -465,6 +448,7 @@ Keep draft faces, review annotations and closed or merged text intact."
     (let ((word (string-trim-right (substring-no-properties row label end))))
       (cond
        ((or (and (equal word "running") (bezel-dashboard--age row end))
+            (and (equal state "idle") (equal word "seen"))
             (member word '("ready" "stopped")))
         (bezel-dashboard--indicator word nil))
        ((and (member word '("permission" "prompt" "failed" "crashed" "ci failed" "error"))
@@ -518,7 +502,7 @@ Keep draft faces, review annotations and closed or merged text intact."
           (when (> name-end 4)
             (bezel-dashboard--title row task layout name-end at state waiting urgent)))
         (when (and waiting (equal state "ready"))
-          (add-face-text-property label (1- end) (list :foreground (bezel-chrome--color 'good)
+          (add-face-text-property label (1- end) (list :foreground (bezel-chrome--color 'muted)
                                                        :weight 'medium) nil row))
         (bezel-dashboard--align row (1- end) end age-x)
         (when (and summary (< summary n))

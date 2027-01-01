@@ -1,0 +1,78 @@
+;;; bezel-toolbar-test.el --- Compact panel action tests  -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Clay Sheaff
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(require 'ert)
+(require 'bezel-toolbar)
+(defvar roost-task-info-mode-map)
+
+(ert-deftest bezel-toolbar-keeps-label-and-current-binding-together ()
+  (let ((roost-task-info-mode-map (make-sparse-keymap))
+        (actions '((forward-char . "Forward") (backward-char . "Back"))))
+    (define-key roost-task-info-mode-map (kbd "j") #'forward-char)
+    (define-key roost-task-info-mode-map (kbd "k") #'backward-char)
+    (cl-letf (((symbol-function 'string-pixel-width) (lambda (text) (* 7 (length text)))))
+      (let* ((line (bezel-toolbar--layout actions 300))
+             (start (string-match "Forward j" line))
+             (map (get-text-property start 'local-map line)))
+        (should (string-match-p "Back k" line))
+        (should (eq map (get-text-property (+ 8 start) 'local-map line)))
+        (should (commandp (lookup-key map [mode-line mouse-1])))
+        (should (equal (get-text-property start 'help-echo line) "mouse-1 or j"))
+        (should-not (bezel-toolbar--layout actions 100))
+        (should-not (bezel-toolbar--layout '((unknown-command . "Unknown")) 300))
+        (define-key roost-task-info-mode-map [remap forward-char] #'backward-char)
+        (should-not (bezel-toolbar--layout actions 300))))))
+
+(ert-deftest bezel-toolbar-click-targets-the-panel-and-respects-questions ()
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (let* ((panel (current-buffer))
+             (target (bezel-toolbar--target 'forward-char "Forward" "j"))
+             (click (lookup-key (get-text-property 0 'local-map target) [mode-line mouse-1]))
+             (event (list 'mouse-1 (list (selected-window) 'mode-line '(12 . 3) 0)))
+             checked)
+        (insert "abc")
+        (goto-char 1)
+        (cl-letf (((symbol-function 'roost--quit-questions-here)
+                   (lambda (_) (setq checked (eq (current-buffer) panel)))))
+          (funcall click event)
+          (should checked)
+          (should (= (point) 2))
+          ;; A queued mouse event must not act on a replacement buffer.
+          (set-window-buffer (selected-window) (get-buffer-create "*scratch*"))
+          (setq checked nil)
+          (funcall click event)
+          (should-not checked))))))
+
+(ert-deftest bezel-toolbar-only-owns-eligible-side-windows ()
+  (with-temp-buffer
+    (let ((major-mode 'roost-task-info-mode)
+          (sides '(right right)) (formats (list 'none 'none))
+          (widths '(300 300)))
+      (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) '(0 1)))
+                ((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+                ((symbol-function 'window-frame) #'identity)
+                ((symbol-function 'window-parameter)
+                 (lambda (win key) (nth win (if (eq key 'window-side) sides formats))))
+                ((symbol-function 'set-window-parameter)
+                 (lambda (win _key value) (setf (nth win formats) value)))
+                ((symbol-function 'window-pixel-width) (lambda (win) (nth win widths)))
+                ((symbol-function 'bezel-toolbar--layout)
+                 (lambda (_actions width) (when (>= width 250) "Actions"))))
+        (should (bezel-toolbar--show '((forward-char . "Forward"))))
+        (should (equal bezel-toolbar--line "Actions"))
+        (should (eq (car formats) bezel-toolbar--format))
+        (setf (cadr formats) 'custom)
+        (bezel-toolbar--clear)
+        (should (equal formats '(none custom)))
+        (should-not (bezel-toolbar--show nil))
+        (setq formats (list 'none 'none) widths '(300 170))
+        (should-not (bezel-toolbar--show nil))
+        (setq widths '(300 300) sides '(right nil))
+        (should-not (bezel-toolbar--show nil))
+        (should (equal formats (list 'none 'none)))))))
+
+;;; bezel-toolbar-test.el ends here

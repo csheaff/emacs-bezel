@@ -20,13 +20,7 @@
   (and (display-graphic-p) (image-type-available-p 'svg)))
 
 (defun bezel-chrome--color (role)
-  (let ((dark (bezel-palette-dark-p)))
-    (pcase role
-      ('surface (if dark "#393f50" "#ffffff"))
-      ('panel (if dark "#292e3a" "#f9fafc"))
-      ('command (if dark "#393452" "#e9e5ff"))
-      ('insert (if dark "#1d3934" "#ddf4e9"))
-      (_ (nth (if dark 2 1) (assq role bezel--colors))))))
+  (nth (if (bezel-palette-dark-p) 2 1) (assq role bezel--colors)))
 
 (defun bezel-chrome--image (width height contents)
   "Return a reusable vector display, with a bounded cache for changing names."
@@ -140,23 +134,26 @@
                            (substring name 1 -1))
                           (_ name)))
              (width (string-pixel-width
-                     (propertize text 'face (list :family bezel-sans-family :height 120))))
-             (body (+ 33 width))
+                     (propertize text 'face (list :family bezel-sans-family :height 120
+                                                  :weight (if active 'semi-bold 'normal)))))
+             (scratch (equal name "*scratch*"))
+             (inset (if scratch 14 29))
+             (body (+ inset width 6))
              (color (bezel-chrome--color (if active 'fg 'muted)))
              (accent (bezel-chrome--color (if active 'accent 'muted)))
-             (fill (if active (bezel-chrome--color 'surface) "none"))
+             (fill (if active (bezel-chrome--color 'bg) "none"))
              (dirty (and (bound-and-true-p tab-line-close-modified-button-show)
                          (fboundp 'tab-line-tab-modified-p)
                          (tab-line-tab-modified-p tab t))))
         (setq label (copy-sequence label))
         (put-text-property 0 split 'display
           (bezel-chrome--image body 20
-            (concat (format "<rect width='%d' height='20' rx='5.5' fill='%s'/>" (+ body 21) fill)
-                    (bezel-chrome--icon (bezel-chrome--kind tab) 7 2 accent)
-                    (bezel-chrome--text text 27 14.1 12 color (if active 500 400)))) label)
+            (concat (format "<rect width='%d' height='25' rx='5' fill='%s'/>" (+ body 21) fill)
+                    (unless scratch (bezel-chrome--icon (bezel-chrome--kind tab) 8 2 accent))
+                    (bezel-chrome--text text inset 14.1 12 color (if active 600 400)))) label)
         (put-text-property split n 'display
           (bezel-chrome--image 21 20
-            (concat (format "<rect x='-7' width='28' height='20' rx='5.5' fill='%s'/>" fill)
+            (concat (format "<rect x='-7' width='28' height='25' rx='5' fill='%s'/>" fill)
                     (if dirty
                         (format "<circle cx='9' cy='10' r='3.3' fill='%s'/>" (bezel-chrome--color 'num))
                       (bezel-chrome--icon 'close 1 2 (bezel-chrome--color 'muted))))) label)
@@ -168,14 +165,10 @@
   (when (mode-line-window-selected-p)
     (let* ((ins (bound-and-true-p xah-fly-insert-state-p))
            (title (if ins "INS" "CMD"))
-           (width (if ins 33 40))
-           (icon (bezel-chrome--image width 16
-                   (concat (format "<rect width='%d' height='16' rx='4' fill='%s'/>"
-                                   width (bezel-chrome--color (if ins 'insert 'command)))
-                           (bezel-chrome--text title (/ width 2.0) 11.8 10.5
-                                                (bezel-chrome--color (if ins 'good 'accent))
-                                                600 "middle")))))
-      (concat (propertize title 'display icon 'help-echo (if ins "Insert mode" "Command mode")) " "))))
+           (face (list :family bezel-mono-family :height 110 :weight 'medium
+                       :foreground (bezel-chrome--color (if ins 'muted 'accent)))))
+      (concat "  " (propertize title 'face face 'help-echo
+                                (if ins "Insert mode" "Command mode")) "  "))))
 
 (defun bezel-chrome--vc ()
   "Use a dot for edited files. Preserve unusual states, tooltips and maps."
@@ -293,7 +286,7 @@ Keep the input method and unfamiliar coding systems in their native form."
 
 (defun bezel-chrome--mode-line ()
   "Adapt the configured mode line, leaving package-specific formats alone."
-  ;; The profile gives inactive windows a four-pixel custom box.  A local
+  ;; The profile gives inactive windows a custom box.  A local
   ;; remap avoids a height jump at focus changes and preserves the user face.
   (when bezel-chrome--inactive
     (face-remap-remove-relative bezel-chrome--inactive)
@@ -306,7 +299,7 @@ Keep the input method and unfamiliar coding systems in their native form."
              (bezel-chrome--svg-p))
     (setq bezel-chrome--inactive
           (face-remap-add-relative 'mode-line-inactive
-                                   :box (list :line-width 2 :color (bezel-chrome--color 'bar)))))
+                                   :box (list :line-width 5 :color (bezel-chrome--color 'bar)))))
   (cond
    ((and bezel-compact-mode (not bezel-chrome--saved)
          (bound-and-true-p css/xfk-mode-indicator) (proper-list-p mode-line-format)

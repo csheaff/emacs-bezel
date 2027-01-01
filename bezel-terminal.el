@@ -33,7 +33,7 @@ Ghostel synchronizes existing terminals on theme changes. Keep the font,
 cell dimensions, application cursor requests and true-colour output intact."
   (let ((column (if dark 2 1)))
     (append
-     `((ghostel-default ((t (:foreground ,(nth column (assq 'fg bezel--colors))
+     `((ghostel-default ((t (:foreground ,(nth column (assq 'term bezel--colors))
                             :background ,(nth column (assq 'bg bezel--colors))))))
        (ghostel-bold ((t (:weight semi-bold)))))
      (mapcar (lambda (entry)

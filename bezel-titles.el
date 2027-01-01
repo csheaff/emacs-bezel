@@ -51,8 +51,7 @@
         (setq bezel-dashboard--selection
               (bezel-dashboard--highlight
                a (min (point-max) (1+ b)) 'face
-               (list :extend t :background (if (bezel-palette-dark-p)
-                                              "#30354c" "#e8ebfc"))))
+               (list :extend t :background (bezel-chrome--color 'wash))))
         (when-let* ((title (text-property-not-all a b 'bezel-dashboard-title nil)))
           (let* ((end (next-single-property-change title 'bezel-dashboard-title nil b))
                  (accent (bezel-chrome--color 'accent))
@@ -67,8 +66,8 @@
                    a (+ a (if wide 4 1)) 'display
                    (bezel-chrome--image
                     width height
-                    (format "<rect x='%d' y='%s' width='3' height='%d' rx='1.5' fill='%s'/>"
-                            (if wide 8 2) (if bezel-compact-roomier-tasks 1.5 0)
+                    (format "<rect x='%d' y='1' width='2.5' height='%d' rx='1.25' fill='%s'/>"
+                            (if wide 8 2)
                             (- height 2) accent)))
                   bezel-dashboard--focus))))
       (bezel-dashboard--row-cursor (and bezel-dashboard--focus (= (point) a))))))
@@ -128,8 +127,7 @@
                                           (cond ((member state '("stopped" "idle" "offline"))
                                                  (bezel-chrome--color 'muted))
                                                 ((and (> indent 0) (not waiting))
-                                                 (if (bezel-palette-dark-p)
-                                                     "#c6cde0" "#434c60"))
+                                                 (bezel-chrome--color 'muted))
                                                 (t (bezel-chrome--color 'fg)))) nil row)
             (put-text-property start suffix 'bezel-dashboard-title name row)
             (unless (equal raw shown)

@@ -30,16 +30,37 @@
     (when windows
       (apply #'min (mapcar (lambda (win) (window-body-width win t)) windows)))))
 
-(defun bezel-panel--prefix (start end icon)
-  (let ((image (bezel-chrome--image
-                19 16 (bezel-chrome--icon icon 0 0 (bezel-chrome--color 'accent)))))
-    (put-text-property start end 'line-prefix (propertize " " 'display image))))
+(defconst bezel-panel--indent (propertize " " 'display '(space :width (7)))
+  "Inset inside the panel's native fringe.")
+
+(defun bezel-panel--inset (start end)
+  "Align a full line and its continuations with the panel's left edge."
+  (add-text-properties start end (list 'line-prefix bezel-panel--indent
+                                        'wrap-prefix bezel-panel--indent)))
+
+(defun bezel-panel--divider (width section)
+  "Use an existing half-line gap for a fine section divider."
+  (when (and (>= width 220)
+             (equal (get-text-property (point) 'face) '(:height 0.5))
+             (save-excursion
+               (forward-line 1)
+               (or (and (bezel-panel--has (point) 'roost-label)
+                        (not (looking-at-p "Checks\\(?:  \\|$\\)\\|Your latest prompt$")))
+                   (get-text-property (point) 'bezel-panel-group)
+                   (eq (get-text-property (point) 'roost-toggle) 'details)
+                   (and (bezel-panel--has (point) 'roost-dim)
+                        (looking-at-p "[0-9]+ files? ")))))
+    (let* ((height (if (eq section 'brief) 19 13))
+           (rule (bezel-chrome--image
+                  (- width 5) height
+                  (format "<path d='M7 %.1fH%d' stroke='%s' stroke-width='.6'/>"
+                          (/ height 2.0) (- width 5) (bezel-chrome--color 'line)))))
+      (put-text-property (point) (1+ (point)) 'line-prefix (propertize " " 'display rule)))))
 
 (defun bezel-panel--key (text primary)
   "Optically centre the key's visible letters in a short keycap."
   (let* ((h (if bezel-compact-roomier-tasks 16 14))
-         (bg (if primary (bezel-chrome--color 'wash)
-               (if (bezel-palette-dark-p) "#303645" "#e4e8ef")))
+         (bg (bezel-chrome--color (if primary 'soft 'bar)))
          (fg (bezel-chrome--color (if primary 'accent 'fg)))
          (case-fold-search nil)
          (offset (cond ((string-match-p "[gjpqy]" text) 1.9)
@@ -56,10 +77,12 @@
    (propertize (buffer-substring-no-properties a b)
                'face (list :family bezel-sans-family :height height))))
 
-(defun bezel-panel--context (width elapsed)
-  "Keep project, host, agent and age on one quiet line when they fit."
+(defun bezel-panel--context (width elapsed &optional separate)
+  "Keep project, host, agent and age on one quiet line when they fit.
+With SEPARATE, Roost already displayed the age on a status line of its own."
   (save-excursion
     (goto-char (point-min))
+    (when separate (forward-line 1))
     (when (and (bezel-panel--has (point) 'roost-dim)
                (looking-at "\\([^·\n]+\\) · \\([^·\n]+\\) · \\([^·\n]+\\)$"))
       (let* ((end (match-end 0))
@@ -67,29 +90,24 @@
              (project (match-string-no-properties 2))
              (agent (roost--agent-name (match-string-no-properties 3)))
              (where (concat project "  ·  " host "  ·  " agent))
-             (age (when elapsed (concat elapsed " ago")))
-             (muted (bezel-chrome--color 'muted))
-             (measure (lambda (s)
-                        (string-pixel-width
-                         (propertize s 'face (list :family bezel-sans-family :height 120)))))
-             (edge (- width 5))
-             (clock (when age (- edge (funcall measure age) 17))))
-        (when (and (stringp agent) (< (+ 30 (funcall measure where)) (or clock edge)))
+             (age (when (and elapsed (not separate)) (concat elapsed " ago")))
+             (face (list :family bezel-sans-family :height 120))
+             (clock (- width 5 (if age (string-pixel-width (propertize age 'face face)) 0))))
+        (when (and (stringp agent) (< (+ 18 (string-pixel-width (propertize where 'face face))) clock))
           (add-text-properties
            (point) end
            (list 'bezel-panel-context (or age t)
-                 'help-echo (concat where (when age (concat " · Last update " age)))
-                 'display
-                 (bezel-chrome--image
-                  edge 15
-                  (concat (bezel-chrome--icon 'folder 0 -0.5 muted)
-                          (bezel-chrome--text where 19 11.5 12 muted)
-                          (when age
-                            (concat (bezel-chrome--icon 'clock clock -0.5 muted)
-                                    (bezel-chrome--text age edge 11.5 11.5 muted 400 "end")))))))
-          ;; Only an extending face can suppress Roost's rule past the
-          ;; newline cell in the gap after the age.
-          (when (and age (eq (char-after end) ?\n))
+                 'help-echo (concat where (when age (concat " · Last update " age)))))
+          ;; An alignment space inside a replacement string has no effect.
+          ;; Give the age and the space their own runs in the original text.
+          (put-text-property (point) (if age (- end 2) end) 'display where)
+          (when age
+            (put-text-property (- end 2) (1- end) 'display `(space :align-to (,clock)))
+            (put-text-property (1- end) end 'display age))
+          (bezel-panel--inset (point) end)
+          (bezel-panel--type (point) end 'muted)
+          ;; Only an extending face suppresses Roost's rule past the age.
+          (when (eq (char-after end) ?\n)
             (add-face-text-property end (1+ end) '(:underline nil :extend t)))
           t)))))
 
@@ -104,38 +122,112 @@ Leave the original image in place so Roost continues to animate it."
   dot)
 
 (defun bezel-panel--identity (width)
-  "Keep the native collapse button, full name tooltip and live status light.
+  "Place Roost's collapse button beside the task name.
 Only move elapsed time when the new context row can show it in full."
   (let* ((title (and (listp header-line-format) (nth 2 header-line-format)))
+         (button (and title (cadr header-line-format)))
          (state (and title (nth 3 header-line-format))))
     (when (and (stringp title) (> (length title) 0)
                (eq (get-text-property 0 'face title) 'roost-title))
-      (add-face-text-property 0 (length title)
-                              (list :foreground (bezel-chrome--color 'fg)
-                                    :height 130 :weight 'semi-bold) nil title)
-      (when (and (>= width 255) (stringp state)
-                 (string-match "\\` +\\(●\\) \\([[:alpha:] ]+?\\)\\(?: for \\([0-9smhd]+\\)\\)?\\'" state))
-        (let* ((dot (match-string 1 state))
-               (word (match-string-no-properties 2 state))
-               (elapsed (match-string-no-properties 3 state))
-               (face (get-text-property 0 'face dot))
-               (label (propertize (pcase word
-                                    ("ci failed" "CI failed")
-                                    ("permission" "Needs permission")
-                                    (_ (capitalize word)))
-                                  'face (cons (list :family bezel-sans-family :height 120
-                                                    :weight 'medium)
-                                              (ensure-list face))))
-               (name (copy-sequence title))
-               (at (- width 5 (string-pixel-width dot) 4 (string-pixel-width label))))
-          (add-face-text-property 0 (length name) '(:height 140 :weight semi-bold) nil name)
-          (when (and (< (+ 31 (string-pixel-width name)) at)
-                     (bezel-panel--context width elapsed))
-            (setf (nth 2 header-line-format) name
-                  (nth 3 header-line-format)
-                  (concat (propertize " " 'display (list 'space :align-to (list at)))
-                          (bezel-panel--header-light dot)
-                          (propertize " " 'display '(space :width (4))) label))))))))
+      (let* ((name (copy-sequence title))
+             (font (list :family bezel-sans-family :foreground (bezel-chrome--color 'fg)
+                         :height 155 :weight 'medium)))
+        (add-face-text-property 0 (length name) font nil name)
+        ;; An oversized name can take the entire header. In that case
+        ;; Roost puts status in the buffer, before the context line.
+        (setf (nth 2 header-line-format) name)
+        (when (null state)
+          (save-excursion
+            (goto-char (point-min))
+            (when (looking-at "● [[:alpha:] ]+?\\(?: for \\([0-9smhd]+\\)\\)?$")
+              (let ((elapsed (match-string-no-properties 1)))
+                (bezel-panel--inset (point) (line-end-position))
+                (when (and (bezel-panel--context width elapsed t) elapsed)
+                  (put-text-property (point) (1+ (point)) 'bezel-panel-context
+                                     (concat elapsed " ago"))))))
+          ;; Keep the toggle first if moving it would push it out of view.
+          (when (< (+ 34 (string-pixel-width name)) width)
+            (setq header-line-format
+                  (list (propertize " " 'display '(space :align-to (7))) name button))))
+        (when (and (>= width 190) (stringp state)
+                   (string-match "\\` +\\(●\\) \\([[:alpha:] ]+?\\)\\(?: for \\([0-9smhd]+\\)\\)?\\'" state))
+          (let* ((dot (match-string 1 state))
+                 (word (match-string-no-properties 2 state))
+                 (elapsed (match-string-no-properties 3 state))
+                 (face (get-text-property 0 'face dot))
+                 (ready (equal word "ready"))
+                 (label (propertize (pcase word
+                                      ("ready" "Agent ready")
+                                      ("ci failed" "CI failed")
+                                      ("permission" "Needs permission")
+                                      (_ (capitalize word)))
+                                    'face (cons (list :family bezel-sans-family :height 120
+                                                      :weight 'normal)
+                                                (ensure-list face))))
+                 (at (- width 5 19 (string-pixel-width label))))
+            (when (and (< (+ 34 (string-pixel-width name)) at)
+                       (bezel-panel--context width elapsed))
+              (if ready
+                  (put-text-property 0 1 'display
+                                     (bezel-chrome--image 14 15
+                                       (bezel-chrome--icon 'check 0 -1 (bezel-chrome--color 'muted)))
+                                     dot)
+                (bezel-panel--header-light dot))
+              (setq header-line-format
+                    (list (propertize " " 'display '(space :align-to (7))) name button
+                          (concat (propertize " " 'display `(space :align-to (,at)))
+                                  dot (propertize " " 'display '(space :width (5))) label))))))))))
+
+(defvar bezel-panel--before-changes nil
+  "Insertion position for the current panel's already rendered context.")
+
+(defun bezel-panel--move-before (position start end)
+  "Move a complete rendered block from START to END before POSITION.
+Use normal text edits here. Adjacent transpositions followed by a
+deletion can misplace multibyte checkmarks in some Emacs builds."
+  (let ((block (delete-and-extract-region start end)))
+    (goto-char position)
+    (insert block)))
+
+(defun bezel-panel--arrange (original task)
+  "Scope the layout to one task, before Roost binds commands and restores point."
+  (let ((bezel-panel--before-changes
+         (and (eq major-mode 'roost-task-info-mode)
+              (bezel-chrome--svg-p) (bezel-panel--width)
+              'start)))
+    (funcall original task)))
+
+(defun bezel-panel--changes (original task columns next)
+  "Remember where changes begin. Move only routine actions below them.
+Any warning, conflict, permission or unfamiliar next step stays at the top."
+  (let* ((start (point)) (result (funcall original task columns next)))
+    (when (and (eq bezel-panel--before-changes 'start) (= (point) (point-max)))
+      (setq bezel-panel--before-changes start)
+      (when (and (> (point) start) (stringp next)
+                 (or (equal next "Review and commit its changes in Magit: r")
+                     (string-match-p "\\`[#!][0-9]+ has every commit of the task's: P opens it\\'" next)))
+        (save-match-data
+          (save-excursion
+            (goto-char start)
+            (when (and (search-backward (concat "\n" next "\n") nil t)
+                       (equal (get-text-property (point) 'face) '(:height 0.5))
+                       (text-property-any (point) (match-end 0) 'face 'roost-key))
+              (let ((end (match-end 0)))
+                (cl-decf bezel-panel--before-changes (- end (point)))
+                (bezel-panel--move-before (point) end (point-max)))))))
+      (goto-char (point-max)))
+    result))
+
+(defun bezel-panel--reply (original task columns evidence)
+  "Move Roost's own reply, if any, before the changes it describes.
+Keep the brief, any blocking question and decisions ahead of it."
+  (let* ((start (point)) (result (funcall original task columns evidence)))
+    (when (and (integerp bezel-panel--before-changes)
+               (< bezel-panel--before-changes start (point)) (= (point) (point-max)))
+      (bezel-panel--move-before bezel-panel--before-changes start (point))
+      (goto-char (point-max))
+      (cl-incf bezel-panel--before-changes (- (point) start)))
+    result))
 
 (defun bezel-panel--question (original task)
   "Show the permission request immediately before its terminal action.
@@ -157,69 +249,70 @@ Run before Roost assigns click maps and restores point."
                      (< (match-end 0) (point-max)))
             (delete-region (1+ start) (match-end 0))
             (put-text-property (1+ start) (point-max) 'bezel-panel-question t)
-            (transpose-regions (point) start start (point-max)))))
+            (bezel-panel--move-before (point) start (point-max)))))
       (goto-char (point-max)))
     result))
 
 (defun bezel-panel--suggestion (a b width)
-  "Draw one complete action only when Roost bound the whole native sentence."
-  (when-let* (((>= width 255))
-              (cmd (get-text-property a 'roost-key-command))
-              ((not (text-property-not-all a b 'roost-key-command cmd)))
-              (spec (pcase (cons cmd (buffer-substring-no-properties a b))
-                      ('(roost-review . "Review and commit its changes in Magit: r")
-                       '(diff "Review and commit in Magit" "r"))
-                      ('(roost-open-task . "Answer it in its terminal: RET")
-                       '(shell "Answer in terminal" "RET")))))
-    (pcase-let* ((`(,icon ,label ,key) spec)
-                 (w (- width 5))
-                 (h (if bezel-compact-roomier-tasks 22 20))
-                 (mid (/ h 2.0))
-                 (split (- w (if (= 1 (length key)) 22 36)))
-                 (ink (bezel-chrome--color 'accent)))
-      ;; Trade part of the existing half-line gaps for a taller click target.
-      (dolist (pos (list (1- a) (1+ b)))
-        (when (and (eq (char-after pos) ?\n)
-                   (equal (get-text-property pos 'face) '(:height 0.5)))
-          (put-text-property pos (1+ pos) 'face '(:height 0.25))))
-      (add-text-properties
-       a b (list 'bezel-panel-suggestion w
-                 'display
-                 (bezel-chrome--image
-                  w h
-                  (concat
-                   (format "<rect width='%d' height='%d' rx='5' fill='%s'/>"
-                           w h (bezel-chrome--color 'wash))
-                   (bezel-chrome--icon icon 3 (- mid 8) ink)
-                   (bezel-chrome--text label 23 (+ mid (if (eq icon 'shell) 4.5 3)) 12 ink 500)
-                   (format "<path d='M%d 4v%d' stroke='%s' stroke-opacity='.28' stroke-width='.7'/>"
-                           split (- h 8) ink)
-                   (bezel-chrome--text key (/ (+ w split) 2.0)
-                                        (+ mid (if (equal key "r") 3 4)) 11 ink 600 "middle")))))
-      t)))
+  "Style a single Roost command, keeping its binding, help and click map."
+  (when (>= width 245)
+    (let* ((start (text-property-not-all a b 'roost-key-command nil))
+           (cmd (and start (get-text-property start 'roost-key-command)))
+           (raw (buffer-substring-no-properties a b))
+           (label
+            (when (and cmd (not (text-property-not-all start b 'roost-key-command cmd)))
+              (cond
+               ((and (= start a) (eq cmd 'roost-review)
+                     (equal raw "Review and commit its changes in Magit: r"))
+                "Review and commit in Magit")
+               ((and (= start a) (eq cmd 'roost-open-task)
+                     (equal raw "Answer it in its terminal: RET"))
+                "Answer in terminal")
+               ((and (eq cmd 'roost-pr)
+                     (string-match "\\`\\([#!][0-9]+\\) has every commit of the task's: \\(P opens it\\)\\'" raw)
+                     (= start (+ a (match-beginning 2)))
+                     (not (text-property-not-all a start 'button nil))
+                     (not (text-property-not-all a start 'keymap nil)))
+                (concat "Open pull request " (match-string 1 raw)))))))
+      (when label
+        (let* ((w (- width 12))
+               (height (if bezel-compact-roomier-tasks 26 23))
+               (pr (eq cmd 'roost-pr))
+               (ink (bezel-chrome--color (if pr 'fg 'accent)))
+               (key (pcase cmd ('roost-review "r") ('roost-pr "P") (_ "RET"))))
+          ;; The preceding PR state and the command form one target. Retain
+          ;; the state in the buffer and on hover, with Roost's key hint.
+          (when pr
+            (dolist (prop '(keymap mouse-face pointer roost-key-command))
+              (put-text-property a start prop (get-text-property start prop)))
+            (put-text-property a b 'help-echo
+                               (concat raw "\n" (get-text-property start 'help-echo))))
+          (bezel-panel--inset a b)
+          (when (and (< b (point-max)) (get-text-property (1+ b) 'roost-toggle))
+            (put-text-property b (1+ b) 'line-spacing 10))
+          (add-text-properties
+           a b (list 'bezel-panel-suggestion w
+                     'display
+                     (bezel-chrome--image
+                      w height
+                      (concat
+                       (format "<rect width='%d' height='%d' rx='4' fill='%s'/>"
+                               w height (bezel-chrome--color (if pr 'bar 'soft)))
+                       (bezel-chrome--text label 9 (+ (/ height 2.0) 4) 12.5 ink 500)
+                       (bezel-chrome--text key (- w 10) (+ (/ height 2.0) 4)
+                                            11.5 (if pr (bezel-chrome--color 'quiet) ink)
+                                            500 "end")))))
+          t)))))
 
 (defun bezel-panel--action (label key width height primary &optional inset)
   "Draw a single target with a quiet shortcut at the trailing edge."
-  (let* ((dark (bezel-palette-dark-p))
-         (bg (if primary (bezel-chrome--color 'wash) (if dark "#2c323f" "#e6eaf1")))
-         (fg (bezel-chrome--color (if primary 'accent 'fg)))
-         (hint (bezel-chrome--color (if primary 'accent 'muted)))
-         (split (- width 17))
-         (middle (/ height 2.0))
-         (case-fold-search nil))
+  (let ((fg (bezel-chrome--color (if primary 'accent 'muted)))
+        (hint (bezel-chrome--color (if primary 'accent 'quiet)))
+        (mid (+ (/ height 2.0) (or inset 0))))
     (bezel-chrome--image
      width (+ height (* 2 (or inset 0)))
-     (concat (when inset (format "<g transform='translate(0 %d)'>" inset))
-             (format "<rect width='%d' height='%d' rx='4.5' fill='%s'/>" width height bg)
-             (bezel-chrome--text label (/ split 2.0)
-                                  (+ middle (if (string-match-p "[gjpqy]" label) 3 4))
-                                  11.5 fg 500 "middle")
-             (format "<path d='M%d 4v%d' stroke='%s' stroke-opacity='.25' stroke-width='.7'/>"
-                     split (- height 8) hint)
-             (bezel-chrome--text key (- width 8.5)
-                                  (+ middle (if (string-match-p "[acemnorsuvwxz]" key) 3 4))
-                                  11 hint 600 "middle")
-             (when inset "</g>")))))
+     (concat (bezel-chrome--text label (- width 16) (+ mid 4) 11.5 fg 500 "end")
+             (bezel-chrome--text key (- width 1) (+ mid 4) 11 hint 400 "end")))))
 
 (defun bezel-panel--toolbar (a b width)
   "Fit complete commands into one row, using only the active Roost bindings.
@@ -263,6 +356,7 @@ Keep the native text and keymaps. Unfamiliar or narrow rows use plain text."
              (looking-at "Not looked at yet: \\(.\\) marks it looked at$")
              (eq (get-text-property (match-beginning 1) 'roost-key-command) 'roost-mark-looked))
     (let ((key (match-string-no-properties 1)) (start (match-beginning 1)))
+      (bezel-panel--inset a b)
       (bezel-panel--type a (- start 2) 'muted)
       (put-text-property a (- start 2) 'display "Not viewed")
       (put-text-property (- start 2) start 'display (list 'space :align-to (list (- width 101))))
@@ -302,33 +396,35 @@ Keep the native text and keymaps. Unfamiliar or narrow rows use plain text."
                                  (bezel-panel--key (buffer-substring-no-properties k (1+ k)) primary)))))))))
 
 (defun bezel-panel--join-files (width)
-  "Join an adjacent count and single disclosure, keeping Roost's button.
-Keep warnings, extra metadata and unfamiliar sections in their original layout."
-  (when (and (looking-at (concat "^\\([0-9]+ files?\\)\\( \\+[0-9]+ −[0-9]+\\)\n"
+  "Join only a complete, single-group summary to its native disclosure.
+Keep any ahead count with its group. Leave unfamiliar metadata alone."
+  (when (and (looking-at (concat "^\\([0-9]+ files?\\)\\( \\+[0-9]+ −[0-9]+\\)"
+                                 "\\( · [0-9]+ ahead\\)?\n"
                                  "  \\([▸▾]\\) \\(Uncommitted\\|Committed\\|[0-9]+ files?\\)$"))
              (bezel-panel--has (point) 'roost-dim)
-             (eq 'files (get-text-property (match-beginning 3) 'roost-toggle))
-             (get-text-property (match-beginning 3) 'button))
+             (eq 'files (get-text-property (match-beginning 4) 'roost-toggle))
+             (get-text-property (match-beginning 4) 'button))
     (let* ((end (match-end 0))
-           (props (text-properties-at (match-beginning 3)))
+           (props (text-properties-at (match-beginning 4)))
            (count (match-string-no-properties 1))
            (totals (match-string 2))
-           (arrow (match-string-no-properties 3))
-           (group (match-string-no-properties 4))
-           (heading (replace-regexp-in-string " file" " changed file" count))
-           (note (if (equal arrow "▾") (concat "  ·  " group) ""))
-           (label (concat arrow " " count note)))
-      (when (and (or (equal arrow "▾") (equal group count))
-                 (< (+ 44 (string-pixel-width (propertize heading 'face
-                                          (list :family bezel-sans-family :height 130 :weight 'semi-bold)))
+           (ahead (match-string-no-properties 3))
+           (open (equal (match-string 4) "▾"))
+           (group (match-string-no-properties 5))
+           (heading (if ahead count (replace-regexp-in-string " file" " changed file" count)))
+           (note (concat (when open group) ahead))
+           (label (concat count (if open " ▾" " ▸") note)))
+      (when (and (or open (equal group count))
+                 (< (+ 42 (string-pixel-width (propertize heading 'face
+                                           (list :family bezel-sans-family :height 130 :weight 'medium)))
                        (string-pixel-width (propertize note 'face
-                                          (list :family bezel-sans-family :height 120)))
+                                           (list :family bezel-sans-family :height 115)))
                        (string-pixel-width totals)) width))
         (add-text-properties 0 (length label) props label)
         (put-text-property 0 (length label) 'bezel-panel-group t label)
-        (put-text-property 0 2 'display
-                           (bezel-chrome--symbol (if (equal arrow "▾") 'expand 'collapse) 19) label)
-        (put-text-property 2 (+ 2 (length count)) 'display heading label)
+        (put-text-property (length count) (+ 2 (length count)) 'display
+                           (bezel-chrome--symbol (if open 'expand 'collapse) 18) label)
+        (put-text-property 0 (length count) 'display heading label)
         (delete-region (point) end)
         (insert label totals)))))
 
@@ -346,7 +442,7 @@ Keep warnings, extra metadata and unfamiliar sections in their original layout."
          ((and (looking-at-p "    Committed$") (bezel-panel--has (+ a 4) 'roost-dim))
           ;; Only the first group is a disclosure button.
           (bezel-panel--type a b 'muted 120 'medium)
-          (put-text-property a (+ a 4) 'display '(space :width (19))))
+          (put-text-property a (+ a 4) 'display '(space :width (7))))
          ((and (< path b) (looking-at-p "  ") (bezel-panel--has path 'roost-field)
                (button-at path))
           (let ((help (get-text-property path 'help-echo))
@@ -411,27 +507,16 @@ Keep warnings, extra metadata and unfamiliar sections in their original layout."
 (defun bezel-panel--file (a b path width &optional removed)
   "Style the path button.  REMOVED reserves pixels for a file list's deletions."
   (let* ((end (next-single-property-change path 'button nil b))
-         (help (get-text-property path 'help-echo))
-         (slash (save-excursion (goto-char end) (search-backward "/" path t))))
+         (help (get-text-property path 'help-echo)))
     (bezel-panel--type path end 'fg 125)
-    (when slash (bezel-panel--type path (1+ slash) 'muted 125))
     (when (and (= (- path a) 2) (or removed (>= width 245)))
-      (put-text-property a path 'display '(space :width (19))))
+      (put-text-property a path 'display '(space :width (7))))
     (when removed
       (let ((props (list 'keymap bezel-panel--file-map 'pointer 'hand 'help-echo help)))
-        (bezel-panel--type (if slash (1+ slash) path) end 'fg 125 'medium)
         (add-text-properties a path props)
         (add-text-properties end b props)
-        (put-text-property a b 'mouse-face 'highlight))
-      ;; In narrow panels spend the icon gutter on every filename instead.
-      (when (>= width 320)
-        (let* ((name (buffer-substring-no-properties path end))
-               (kind (cond ((string-match-p "\\(?:^\\|/\\)tests?/" name) 'test)
-                           ((string-match-p "\\.el$" name) 'code)
-                           (t 'file))))
-          (put-text-property a path 'display
-                             (bezel-chrome--image 38 15
-                               (bezel-chrome--icon kind 19 -0.5 (bezel-chrome--color 'muted)))))))
+        (put-text-property a b 'mouse-face 'highlight)
+        (when (< b (point-max)) (put-text-property b (1+ b) 'line-spacing 1))))
     (when (< end b)
       (bezel-panel--counts a b end width 0 removed))
     end))
@@ -456,32 +541,20 @@ For a file list, reserve REMOVED pixels for deletions and fit the path."
           (bezel-panel--fit-path path gap (- start (string-pixel-width (buffer-substring a path)) 7))))
       (when (< (+ (string-pixel-width (buffer-substring a gap)) inset 6) start)
         (put-text-property gap first 'display `(space :align-to (,start)))
+        (add-face-text-property first b (list :foreground (bezel-chrome--color 'muted)))
         (when del
-          (when (equal (buffer-substring-no-properties (1+ last) b) "−0")
-            (add-face-text-property (1+ last) b (list :foreground (bezel-chrome--color 'quiet))))
-          (when (equal (buffer-substring-no-properties first last) "+0")
-            (add-face-text-property first last (list :foreground (bezel-chrome--color 'quiet))))
           (put-text-property last (1+ last) 'display `(space :align-to (,(- right del)))))))))
 
 (defun bezel-panel--prose (a b width &optional section)
   "Prefer a sentence break when a short answer fits on two lines."
-  (let ((indent (propertize
-                 " " 'display
-                 (if (not section) '(space :width (19))
-                   (bezel-chrome--image
-                    19 15 (format "<rect x='7.5' width='1.5' height='15' fill='%s' opacity='.55'/>"
-                                  (bezel-chrome--color (pcase section
-                                                          ('reply 'accent)
-                                                          ('question 'num)
-                                                          (_ 'muted))))))))
-        (case-fold-search nil)
-        ;; Reserve the same trailing margin as the checks and command row.
-        (room (- width (if section 24 19))))
-    (add-text-properties a b (list 'line-prefix indent 'wrap-prefix indent))
+  (let ((case-fold-search nil)
+        (room (- width 12)))
+    (bezel-panel--inset a b)
     (when (and section (not (text-property-not-all a b 'keymap nil))
                (not (text-property-not-all a b 'button nil))
                (= b (next-single-property-change a 'face nil b)))
-      (bezel-panel--type a b 'fg 125))
+      (bezel-panel--type a b 'fg (if (eq section 'prompts) 125 135)
+                         (if (eq section 'question) 'semi-bold 'normal)))
     ;; Only reflow plain prose where both sentences fit independently.
     ;; Leave links, code, styled spans and the actual space untouched.
     (when (and (< (- b a) 150) (= b (next-single-property-change a 'face nil b))
@@ -489,33 +562,21 @@ For a file list, reserve REMOVED pixels for deletions and fit the path."
                (not (text-property-not-all a b 'keymap nil))
                (not (text-property-not-all a b 'button nil))
                (re-search-forward "[.!?] [[:upper:]]" b t))
-      (let* ((break (- (point) 2)) (size (if section 125 130))
+      (let* ((break (- (point) 2)) (size (if (memq section '(reply question)) 135 125))
              (total (bezel-panel--measure a b size)))
         (when (and (> total room)
                    (<= (max (bezel-panel--measure a break size)
                             (bezel-panel--measure (1+ break) b size)) room))
           (put-text-property break (1+ break) 'display "\n"))))))
 
-(defun bezel-panel--status (label width role background &optional icon)
-  "Align a small status to the same right edge as the file totals."
-  (let* ((height (if bezel-compact-roomier-tasks 17 15))
-         (fg (bezel-chrome--color role))
-         (mark (pcase icon ('close 12) ('check 15) (_ 0)))
-         (text (propertize label 'face (list :family bezel-sans-family
-                                             :height 115 :weight 'medium)))
-         (size (+ 14 mark (string-pixel-width text)))
-         (baseline (+ (/ height 2.0) (if (string-match-p "[gjpqy]" label) 3 4)))
-         (image (bezel-chrome--image
-                 size height
-                 (concat (format "<rect width='%d' height='%d' rx='4' fill='%s'/>"
-                                 size height (bezel-chrome--color background))
-                         (when icon (bezel-chrome--icon icon (if (eq icon 'close) 2.5 4.5)
-                                                        (/ (- height 16) 2.0) fg))
-                         (bezel-chrome--text label (/ (+ size mark) 2.0) baseline
-                                              11.5 fg 500 "middle")))))
-    (concat (propertize "  " 'display (list 'space :align-to (list (- width 5 size))))
-            (propertize (concat (pcase icon ('check "✓ ") ('close "✗ ") (_ "")) label)
-                        'display image 'bezel-panel-status role))))
+(defun bezel-panel--status (label width role &optional size)
+  "Align a compact LABEL to the same right edge as the file totals."
+  (let* ((text (propertize label 'bezel-panel-status role
+                           'face (list :family bezel-sans-family :height (or size 120)
+                                       :foreground (bezel-chrome--color role)
+                                       :weight 'normal)))
+         (x (- width 5 (string-pixel-width text))))
+    (concat (propertize "  " 'display (list 'space :align-to (list x))) text)))
 
 (defun bezel-panel--pr-row (width)
   "Join Roost's number and state to the heading, preserving both buttons.
@@ -525,35 +586,35 @@ Leave branch notes, unfamiliar layouts and long identifiers in native form."
                                  "\\(Open\\|Draft\\|Merged\\|Closed\\)\\( · \\|$\\)"))
              (bezel-panel--has (match-beginning 1) 'roost-label)
              (get-text-property (match-beginning 2) 'button)
-             (< (+ 185 (* 8 (length (match-string 2)))) width)
+             (< (+ 165 (* 8 (length (match-string 2)))) width)
              (or (not (match-beginning 3)) (get-text-property (match-beginning 3) 'button)))
     (let* ((title (match-string 1)) (number (match-string 2))
            (url (match-string 3)) (state (match-string-no-properties 4))
-           (tail (/= (match-end 5) (match-end 4))) (end (match-end 5))
-           (active (member state '("Open" "Merged"))))
+           (tail (/= (match-end 5) (match-end 4))) (end (match-end 5)))
       (add-face-text-property 0 (length number)
                               (list :family bezel-sans-family :height 130 :weight 'medium
-                                    :foreground (bezel-chrome--color 'accent)) nil number)
+                                    :foreground (bezel-chrome--color 'fg)) nil number)
       ;; Keep the original URL selectable, with its native tooltip and action.
-      (when url (put-text-property 0 (length url) 'display "↗" url))
+      (when url
+        (put-text-property 0 (length url) 'display "↗" url)
+        (add-face-text-property 0 (length url)
+                                (list :foreground (bezel-chrome--color 'muted) :underline nil)
+                                nil url))
       (forward-char)
       (delete-region (point) end)
       (insert title "  " number (if url (concat " " url) "")
-              (bezel-panel--status state width (if active 'accent 'muted)
-                                    (if active 'wash 'active)))
+              (bezel-panel--status state width 'muted))
       (when tail
         (insert "\n")
         (put-text-property (point) (1+ (point)) 'display (upcase (string (char-after))))
         (bezel-panel--type (point) (line-end-position) 'muted)
-        (when (looking-at "approved\\|changes requested")
-          (bezel-panel--type (point) (match-end 0) (if (eq (char-after) ?a) 'good 'bad)))
+        (when (< (line-end-position) (point-max))
+          (put-text-property (line-end-position) (line-beginning-position 2) 'line-spacing 2))
         (when (re-search-forward "\\bconflicts$" (line-end-position) t)
           (bezel-panel--type (match-beginning 0) (point) 'bad))))))
 
 (defun bezel-panel--check-line (width)
-  "Give every named job the same starting position and a distinct symbol."
-  ;; Put a single pending name in the same order as a failed one. Keep
-  ;; Roost's full counts and “and N more” wording for lists of jobs.
+  "Align named checks and keep failures distinct even without colour."
   (when (looking-at "… 1 pending: \\(.+\\)$")
     (let ((name (match-string 1)))
       (save-excursion
@@ -561,38 +622,54 @@ Leave branch notes, unfamiliar layouts and long identifiers in native form."
         (delete-region (point) (line-end-position))
         (insert name (propertize " pending" 'line-prefix "  " 'wrap-prefix "  ")))))
   (let* ((a (point)) (b (line-end-position))
-         (role (pcase (char-after) (?✗ 'bad) (?… 'num) (_ 'good)))
-         (icon (pcase (char-after) (?✗ 'close) (?… 'clock) (_ 'check))))
-    (put-text-property a (+ a 2) 'display
-                       (bezel-chrome--image 19 15
-                         (bezel-chrome--icon icon 0 -0.5 (bezel-chrome--color role))))
-    (bezel-panel--type (+ a 2) b 'fg)
-    (cond ((and (looking-at "[✗…] \\(.+\\) \\(failed\\|pending\\)$")
-                (not (string-match-p "^[0-9]+\\(?: more\\)?$" (match-string 1))))
-           (let ((label (match-beginning 2)))
-             (bezel-panel--type label b role 120 'medium)
-             (let ((right (- width 5 (string-pixel-width (buffer-substring label b)))))
-               (when (< (+ 46 (bezel-panel--measure (+ a 2) (1- label) 120)) right)
-                 (put-text-property (1- label) label 'display (list 'space :align-to (list right)))))))
-          ((looking-at "… [0-9]+ pending: ")
-           (bezel-panel--type (+ a 2) (match-end 0) role))
-          (t (bezel-panel--type (+ a 2) b role)))))
+         (role (if (eq (char-after) ?✗) 'bad 'muted)))
+    (bezel-panel--type (+ a 2) b 'fg 125)
+    (cond
+     ((and (looking-at "[✗…] \\(.+\\) \\(failed\\|pending\\)$")
+           (not (string-match-p "^[0-9]+\\(?: more\\)?$" (match-string 1))))
+      (let* ((label (match-beginning 2))
+             (word (capitalize (match-string-no-properties 2))))
+        (put-text-property a (+ a 2) 'display "")
+        (bezel-panel--type label b role 120 (if (eq role 'bad) 'semi-bold 'normal))
+        (put-text-property label b 'display word)
+        (let ((right (- width 5 (string-pixel-width (buffer-substring label b)))))
+          (when (< (+ 18 (bezel-panel--measure (+ a 2) (1- label) 125)) right)
+            (put-text-property (1- label) label 'display (list 'space :align-to (list right)))))))
+     ((looking-at "… [0-9]+ pending: ")
+      (bezel-panel--type (+ a 2) (match-end 0) role))
+     (t (bezel-panel--type (+ a 2) b role)))))
+
+(defun bezel-panel--local-check (original task &optional heading)
+  "Keep a local run, including multiline commands, output and age, together."
+  (let ((start (point)))
+    (prog1 (funcall original task heading)
+      (when (and bezel-panel--before-changes (< start (point)))
+        (put-text-property start (point) 'bezel-panel-local-check t)))))
 
 (defun bezel-panel--checks-row (counts width)
-  "Show the most urgent CI result first, retaining named checks and local runs."
+  "Collect counts in the heading. Keep job names, scope and local runs."
   (pcase-let* ((`(,passed ,failed ,pending) counts)
-               (summary (cond ((> failed 0) (format "%d failed" failed))
-                              ((> pending 0) (format "%d pending" pending))
-                              (t (format "%d passed" passed))))
-               (badge (cond ((> failed 0) (bezel-panel--status summary width 'bad 'del 'close))
-                            ((> pending 0) (bezel-panel--status summary width 'num 'active))
-                            (t (bezel-panel--status summary width 'good 'add 'check)))))
+               (parts (delq nil (list (when (> failed 0) (format "%d failed" failed))
+                                      (when (> pending 0) (format "%d pending" pending))
+                                      (when (> passed 0) (format "%d passed" passed)))))
+               (summary (string-join parts "  ·  "))
+               (text (propertize summary 'face (list :family bezel-sans-family :height 115))))
     (end-of-line)
-    ;; A count alone moves into the heading. A named failure or pending job
-    ;; stays in the list. Never mistake the local command line for a CI row.
-    (when (looking-at (concat "\n[✓✗…] " (regexp-quote summary) "$"))
-      (delete-region (point) (match-end 0)))
-    (insert badge)
+    (when (and parts (< (+ 75 (string-pixel-width text)) width))
+      (insert (bezel-panel--status summary width 'muted 115))
+      ;; A failure named below has its own red status. If no job name was
+      ;; supplied, reserve that emphasis for the failure count alone.
+      (when (and (> failed 0)
+                 (save-excursion (forward-line 1) (looking-at-p "✗ [0-9]+ failed$")))
+        (let ((from (- (point) (length summary))))
+          (bezel-panel--type from (+ from (length (car parts))) 'bad 115 'medium)))
+      (save-excursion
+        (forward-line 1)
+        (while (and (equal (get-text-property (point) 'line-prefix) "  ")
+                    (looking-at "[✓✗…] \\(.*\\)$"))
+          (if (member (match-string-no-properties 1) parts)
+              (delete-region (point) (line-beginning-position 2))
+            (forward-line 1)))))
     (forward-line 1)
     (while (equal (get-text-property (point) 'line-prefix) "  ")
       (cond
@@ -601,33 +678,39 @@ Leave branch notes, unfamiliar layouts and long identifiers in native form."
                (short (format "Only code pushed to %s was checked." (match-string-no-properties 1))))
           (add-text-properties (point) (line-end-position)
                                (list 'display short 'help-echo raw))
-          (bezel-panel--type (point) (line-end-position) 'muted)))
+          (bezel-panel--type (point) (line-end-position) 'muted 115)))
        ((looking-at "[✗…✓] ") (bezel-panel--check-line width)))
-      (forward-line 1))))
+      (forward-line 1))
+    (when (get-text-property (point) 'bezel-panel-local-check)
+      (goto-char (next-single-property-change (point) 'bezel-panel-local-check nil (point-max))))))
 
 (defun bezel-panel--review (original task)
   "Keep the PR and its checks together before Roost restores marks and scroll.
 Use the rendered worktree PR, including all its original review information."
-  (let* ((start (point))
-         (result (funcall original task))
-         (end (point)))
-    (when (and (> end start) (= end (point-max)) (eq major-mode 'roost-task-info-mode)
-               (display-graphic-p) (image-type-available-p 'svg))
-      (when-let* ((width (bezel-panel--width)) ((>= width 250)))
+  (let* ((start (point)) (result (funcall original task)))
+    (when (and (> (point) start) (= (point) (point-max)) (eq major-mode 'roost-task-info-mode)
+               (bezel-chrome--svg-p))
+      (when-let* ((width (bezel-panel--width)))
         (save-match-data
           (let ((case-fold-search nil)
-                (counts (roost--pr-checks (roost--pr-view task))))
+                (counts (roost--pr-checks (roost--pr-view task)))
+                (from start))
             (goto-char start)
             (bezel-panel--pr-row width)
             (goto-char start)
-            (when (and counts (re-search-backward "^Checks\n[✓✗…] " nil t)
-                       (bezel-panel--has (point) 'roost-label)
-                       (equal (get-text-property (line-beginning-position 2) 'line-prefix) "  ")
-                       (eq (char-before) ?\n))
-              (let ((checks (point)) (size (- (point-max) start)))
-                (transpose-regions (1- checks) start start (point-max))
-                (goto-char (+ checks size))
-                (bezel-panel--checks-row counts width)))
+            (if (and counts (re-search-backward "^Checks\n[✓✗…] " nil t)
+                     (bezel-panel--has (point) 'roost-label)
+                     (equal (get-text-property (line-beginning-position 2) 'line-prefix) "  ")
+                     (eq (char-before) ?\n))
+                (let ((checks (point)) (size (- (point-max) start)))
+                  (setq from (1- checks))
+                  (bezel-panel--move-before from start (point-max))
+                  (goto-char (+ checks size))
+                  (bezel-panel--checks-row counts width))
+              (goto-char (point-max)))
+            (when (and (integerp bezel-panel--before-changes)
+                       (< bezel-panel--before-changes from (point)))
+              (bezel-panel--move-before bezel-panel--before-changes from (point)))
             (goto-char (point-max))))))
     result))
 
@@ -636,47 +719,58 @@ Use the rendered worktree PR, including all its original review information."
     (gethash roost--buffer-task-key roost--tasks)))
 
 (defun bezel-panel--heading (a b width)
+  "Put the agent and brief age opposite the heading when both fit."
   (let* ((end (next-single-property-change a 'face nil b))
          (note (save-excursion (goto-char end) (skip-chars-forward " " b) (point)))
-         (icon (pcase (buffer-substring-no-properties a end)
-                 ("Agent's latest reply" 'reply)
-                 ("Checks" 'tasks)
-                 ("Pull request" 'branch))))
-    (when (and (eq icon 'reply) (>= width 250))
-      (when-let* ((agent (alist-get 'agent (bezel-panel--task)))
-                  ((stringp agent))
-                  (name (roost--agent-name agent))
-                  ((<= 1 (length name) 14)))
-        (cond
-         ((and (< note b) (equal (buffer-substring-no-properties note b) "its own account"))
-          (let* ((source (concat "Reported by " name))
-                 (size (string-pixel-width
-                        (propertize source 'face (list :family bezel-sans-family :height 120)))))
-            (when (> (- width size) 112)
-              (put-text-property a end 'display "Latest reply")
-              (put-text-property end note 'display (list 'space :align-to (list (- width 5 size))))
-              (bezel-panel--type note b 'muted)
-              (add-text-properties note b (list 'display source 'help-echo
-                                                "The agent’s report is separate from check results.")))))
-         ((= end b)
-          (put-text-property a end 'display (concat "Latest reply from " name))))))
-    (bezel-panel--type a end 'fg 130 'semi-bold)
-    (when (and icon (>= width 220)
-               (or (and (eq icon 'reply) (get-text-property a 'display))
-                   (get-text-property (1- b) 'bezel-panel-status)
-                   (< (+ 30 (string-pixel-width (buffer-substring a b))) width)))
-      (bezel-panel--prefix a end icon)
-      (when (and (< end note b) (bezel-panel--has note 'roost-dim)
-                 (not (get-text-property end 'display)))
-        (put-text-property end note 'display
-                           `(space :align-to (,(- width 5 (bezel-panel--measure note b 120)))))))))
+         (title (buffer-substring-no-properties a end))
+         (brief (equal title "Where it stands"))
+         (reply (equal title "Agent's latest reply"))
+         (agent (when-let* ((id (and reply (alist-get 'agent (bezel-panel--task))))
+                            ((stringp id))) (roost--agent-name id))))
+    (bezel-panel--type a end 'fg (if brief 135 130) 'medium)
+    (when (and (< b (point-max)) (>= width 220))
+      (put-text-property b (1+ b) 'line-spacing (if brief 5 2)))
+    (when (>= width 180)
+      (bezel-panel--inset a b)
+      (cond
+       ((and agent (<= 1 (length agent) 14)
+             (equal (buffer-substring-no-properties note b) "its own account"))
+        (put-text-property a end 'display "Latest reply")
+        (add-text-properties note b (list 'display agent 'help-echo
+                                         "The agent’s report is separate from check results.")))
+       ((and reply agent (= end b))
+        (put-text-property a end 'display (concat "Latest reply from " agent))))
+      (when (and (< end note b) (bezel-panel--has note 'roost-dim))
+        (bezel-panel--type note b 'muted)
+        (let* ((label (buffer-substring-no-properties note b))
+               (age (get-text-property (point-min) 'bezel-panel-context))
+               (x (- width 5 (string-pixel-width (buffer-substring note b)))))
+          ;; Elide the duplicate age only if this really is the current
+          ;; update. A missed summary always retains its own timestamp.
+          (cond
+           ((and brief (stringp age) (string-suffix-p (concat " · " age) label)
+                 (not (save-excursion (forward-line 1)
+                                      (looking-at-p "No summary in the latest reply\\."))))
+            (put-text-property a end 'help-echo label)
+            (put-text-property end b 'display ""))
+           ((< (+ 18 (string-pixel-width (buffer-substring a end))) x)
+            (put-text-property end note 'display `(space :align-to (,x))))
+           ;; Keep a stale timestamp together on narrow panels. The agent
+           ;; is already named immediately above it in the task context.
+           ((and brief (stringp age) (string-match " · \\([0-9smhd]+ ago\\)\\'" label))
+            (let* ((start (+ note (match-beginning 1)))
+                   (left (- width 5 (string-pixel-width (buffer-substring start b)))))
+              (when (< (+ 13 (string-pixel-width (buffer-substring a end))) left)
+                (put-text-property a end 'help-echo label)
+                (put-text-property end start 'display `(space :align-to (,left))))))))))))
 
-(defconst bezel-panel--value-x 98)
+
+(defconst bezel-panel--value-x 85)
 (defconst bezel-panel--edit-width 82)
 
 (defun bezel-panel--field (label value &optional key action)
   "Build one native row before Roost assigns the command to KEY and ACTION."
-  (concat (propertize "  " 'bezel-panel-field t 'display '(space :width (19)))
+  (concat (propertize "  " 'bezel-panel-field t 'display '(space :width (7)))
           (propertize label 'face 'roost-dim)
           (propertize "  " 'display (list 'space :align-to (list bezel-panel--value-x)))
           (propertize value 'face (if (equal label "PR follow-up") 'roost-prose 'roost-field))
@@ -751,13 +845,12 @@ Use the rendered worktree PR, including all its original review information."
   "Align expanded metadata with the title of its disclosure."
   (cond
    ((and (> (- b a) 2) (looking-at "  ") (bezel-panel--has (+ a 2) 'roost-dim))
-    (put-text-property a (+ a 2) 'display '(space :width (19)))
+    (put-text-property a (+ a 2) 'display '(space :width (7)))
     (when (looking-at-p "  Pull request$")
       (put-text-property (+ a 2) b 'display "Pull request follow-up"))
     (bezel-panel--type (+ a 2) b 'muted))
    ((equal (get-text-property a 'line-prefix) "  ")
-    (let ((indent (propertize " " 'display '(space :width (19)))))
-      (add-text-properties a b (list 'line-prefix indent 'wrap-prefix indent)))
+    (bezel-panel--inset a b)
     (when (and (looking-at "waits on you when it needs work (\\(L\\) leaves it to its agent)$")
                (get-text-property (match-beginning 1) 'roost-key-command))
       (put-text-property a (match-beginning 1) 'display "You handle feedback   ")
@@ -774,7 +867,7 @@ Use the rendered worktree PR, including all its original review information."
          (prompts (eq section 'prompts))
          (title (if prompts "Prompts" "Details"))
          (height (if bezel-compact-roomier-tasks 20 18))
-         (room (- width 88))
+         (room (- width 98))
          (face (list :family bezel-sans-family :height 115))
          (note (cond ((and prompts (not open))
                       (buffer-substring-no-properties (+ a 2) b))
@@ -801,12 +894,12 @@ Use the rendered worktree PR, including all its original review information."
      a b 'display
      (bezel-chrome--image
       (- width 5) height
-      (concat (bezel-chrome--icon (if open 'expand 'collapse) 1 (/ (- height 16) 2.0)
+      (concat (bezel-chrome--icon (if open 'expand 'collapse) (- width 20) (/ (- height 16) 2.0)
                                    (bezel-chrome--color 'muted))
-              (bezel-chrome--text title 19 (+ (/ height 2.0) (if prompts 3.5 4.5))
+              (bezel-chrome--text title 7 (+ (/ height 2.0) (if prompts 3.5 4.5))
                                    13 (bezel-chrome--color 'fg) 600)
               (when (stringp note)
-                (bezel-chrome--text note (- width 5) (+ (/ height 2.0) 3.5)
+                (bezel-chrome--text note (- width 25) (+ (/ height 2.0) 3.5)
                                      11.5 (bezel-chrome--color 'muted) 400 "end")))))))
 
 (defun bezel-panel--prompt-pair (a b)
@@ -827,28 +920,38 @@ Keep Roost's heading in the buffer and keep it visible for longer exchanges."
                for end in (list (- a 2) (line-end-position 2))
                for number in '("1" "2")
                for prefix = (bezel-chrome--image
-                             19 15 (bezel-chrome--text number 9 11.5 11
+                             23 15 (bezel-chrome--text number 11 11.5 11
                                                         (bezel-chrome--color 'muted)
                                                         500 "middle"))
                do (put-text-property pos end 'line-prefix (propertize " " 'display prefix))
-               do (put-text-property pos end 'wrap-prefix (propertize " " 'display '(space :width (19)))))
+               do (put-text-property pos end 'wrap-prefix (propertize " " 'display '(space :width (23)))))
       t)))
 
 (defun bezel-panel--brief-row (a b width)
-  "Align wrapped brief values and preserve Roost's emphasis on open questions."
+  "Align the summary and emphasize only questions identified by Roost.
+Keep the agent's prose as ordinary, selectable, naturally wrapped text."
   (when-let* (((bezel-panel--has a 'roost-dim))
               (gap (text-property-not-all a b 'display nil))
               ((eq (car-safe (get-text-property gap 'display)) 'space))
               (value (next-single-property-change gap 'display nil b))
               ((< a gap value b))
               ((bezel-panel--has value 'roost-prose)))
-    (when (>= width 250)
-      (put-text-property gap value 'display `(space :align-to (,bezel-panel--value-x)))
-      (add-text-properties
-       a b (list 'line-prefix (propertize " " 'display '(space :width (19)))
-                 'wrap-prefix (propertize " " 'display `(space :width (,bezel-panel--value-x))))))
-    (when (bezel-panel--has value 'roost-status-permission)
-      (add-face-text-property value b '(:weight semi-bold)))
+    (let* ((asks (bezel-panel--has value 'roost-status-permission))
+           (end (min (1+ b) (point-max)))
+           (x (if (>= width 225) bezel-panel--value-x 73))
+           (wash (when asks (list :background (bezel-chrome--color 'soft) :extend t))))
+      (bezel-panel--type a gap (if asks 'accent 'muted) 120 (if asks 'medium 'normal))
+      (bezel-panel--type value b 'fg (if (< width 225) 125 135))
+      (when (< b end)
+        (put-text-property b end 'line-spacing (if bezel-compact-roomier-tasks 3 2)))
+      (when asks
+        (add-face-text-property a end wash)
+        (add-face-text-property value b '(:weight semi-bold)))
+      (when (>= width 165)
+        (put-text-property gap value 'display `(space :align-to (,x)))
+        (add-text-properties
+         a end (list 'line-prefix (propertize " " 'display '(space :width (7)) 'face wash)
+                     'wrap-prefix (propertize " " 'display `(space :width (,x)) 'face wash)))))
     t))
 
 (defun bezel-panel--line (a b width details section)
@@ -859,19 +962,22 @@ Keep Roost's heading in the buffer and keep it visible for longer exchanges."
     (cond
      ((get-text-property a 'bezel-panel-group)
       (let* ((gap (next-single-property-change a 'bezel-panel-group nil b))
-             (end (next-single-property-change (+ a 2) 'display nil gap)))
-        (bezel-panel--type (+ a 2) end 'fg 130 'semi-bold)
-        (bezel-panel--type end gap 'muted)
-        (bezel-panel--counts a b gap width 0)))
+             (end (next-single-property-change a 'display nil gap)))
+        (bezel-panel--inset a b)
+        (bezel-panel--type a end 'fg 130 'medium)
+        (bezel-panel--type end gap 'muted 115)
+        (when (< b (point-max)) (put-text-property b (1+ b) 'line-spacing 2))
+        (bezel-panel--counts a b gap width 7)))
      ((and (= a (point-min)) (bezel-panel--has a 'roost-dim))
-      (bezel-panel--type a (min (1+ b) (point-max)) 'muted))
+      (unless (get-text-property a 'bezel-panel-context)
+        (bezel-panel--type a (min (1+ b) (point-max)) 'muted)))
      ((bezel-panel--suggestion a b width))
      ((and (memq toggle '(prompts details)) (>= width 255)
            (memq (char-after a) '(?▸ ?▾)) (button-at a))
       (bezel-panel--disclosure a b width toggle))
      ((and (memq toggle '(reply prompt latest-prompt)) (>= width 255))
       (bezel-panel--type a b 'accent 120 'medium)
-      (put-text-property a b 'line-prefix (propertize " " 'display '(space :width (19)))))
+      (bezel-panel--inset a b))
      ((and (eq toggle 'files) (looking-at-p "  ▾ \\(Uncommitted\\|Committed\\)$"))
       (bezel-panel--type a b 'muted 120 'medium)
       (put-text-property a (+ a 4) 'display (bezel-chrome--symbol 'expand 19)))
@@ -893,10 +999,8 @@ Keep Roost's heading in the buffer and keep it visible for longer exchanges."
         (goto-char a)
         (bezel-panel--prose a b width (if (get-text-property a 'bezel-panel-question)
                                            'question section))))
-     ((and (>= width 250) (equal (get-text-property a 'line-prefix) "  "))
-      ;; Check results and pull request state share the file and reply inset.
-      (let ((indent (propertize " " 'display '(space :width (19)))))
-        (add-text-properties a b (list 'line-prefix indent 'wrap-prefix indent))))
+     ((and (>= width 180) (equal (get-text-property a 'line-prefix) "  "))
+      (bezel-panel--inset a b))
      ;; Other field buttons, such as agent worktrees, use the ordinary layout.
      ((and file-row (not (eq (get-text-property a 'keymap) bezel-panel--file-map)))
       (bezel-panel--file a b file width))
@@ -904,10 +1008,10 @@ Keep Roost's heading in the buffer and keep it visible for longer exchanges."
            (looking-at "[0-9]+ files? ")
            (bezel-panel--has (match-end 0) 'roost-diff-added))
       (let ((gap (1- (match-end 0))))
-        (bezel-panel--type a gap 'fg 130 'semi-bold)
+        (bezel-panel--type a gap 'fg 130 'medium)
         (when (>= width 220)
-          (bezel-panel--prefix a gap 'changes)
-          (bezel-panel--counts a b gap width 19)))))
+          (bezel-panel--inset a b)
+          (bezel-panel--counts a b gap width 7)))))
     (when (and buttons (not (get-text-property a 'bezel-panel-suggestion)))
       (unless (or (and (get-text-property a 'roost-key-command)
                        (bezel-panel--has a 'help-key-binding)
@@ -937,14 +1041,15 @@ Keep Roost's heading in the buffer and keep it visible for longer exchanges."
                                             (setq latest (point)) 'prompts))))
                       ((or (eq (point) details) (get-text-property (point) 'roost-key-command))
                        (setq section nil)))
-                (unless (eolp) (bezel-panel--line (point) (line-end-position) width details section))
+                (if (eolp) (bezel-panel--divider width section)
+                  (bezel-panel--line (point) (line-end-position) width details section))
                 (forward-line 1))
               (when (and latest (>= width 255))
                 (goto-char latest)
                 (let ((end (line-end-position)))
                   (unless (bezel-panel--prompt-pair latest end)
                     (put-text-property latest end 'display "Latest prompt")
-                    (put-text-property latest end 'line-prefix (propertize " " 'display '(space :width (19))))
+                    (bezel-panel--inset latest end)
                     (bezel-panel--type latest end 'muted 120 'medium)))))))))))
 (provide 'bezel-panel)
 ;;; bezel-panel.el ends here
