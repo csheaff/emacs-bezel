@@ -22,8 +22,9 @@ the permissions of the active task for any repository or computer actions.
 
 ## Where we left off
 
-The reference screenshots are from [36c348a](https://github.com/csheaff/emacs-bezel/commit/36c348a3a5d68dc8aa1a318c21ff7c8040401729).
-Start from current `main`, not those historical pixels.
+The [current captures](assets/compare.html) show the compact workspace,
+including the bottom toolbar. The [earlier reference](https://github.com/csheaff/emacs-bezel/commit/36c348a3a5d68dc8aa1a318c21ff7c8040401729)
+predates the changes below.
 
 - [PR #1](https://github.com/csheaff/emacs-bezel/pull/1) removed the two
   stray marks at the project-add control and inspector age. Both were
@@ -48,6 +49,7 @@ are a fixed reference. Editing Lisp does **not** update them.
 | --- | --- |
 | [Workspace light](assets/workspace-light.png) · [dark](assets/workspace-dark.png) | Activity sidebar, Ghostel, task inspector. The reference terminal shows 106 columns × 45 rows at a 1280 × 744 logical frame size. |
 | [Dashboard light](assets/dashboard-light.png) · [dark](assets/dashboard-dark.png) | Four projects and 26 tasks. Check selection, nesting, age, duplicate names, checks and latest messages together. |
+| [Editing light](assets/code-light.png) · [dark](assets/code-dark.png) | The same task with source code in the center. Check line numbers, syntax and tab selection. |
 | [Editor light](assets/editor-light.png) · [dark](assets/editor-dark.png) | Stock GNU Emacs with Bezel, Lisp and Help. Check the code grid, separate mode-line targets and active window. |
 | [Settings light](assets/settings-light.png) · [dark](assets/settings-dark.png) | Keyboard focus, switches and labels. The available controls depend on installed tools. |
 
@@ -70,12 +72,10 @@ correct revision. Include one narrow split. Distinguish physical mouse
 input from simulated events, and local responsiveness from SSH latency.
 If these checks pass, leave the design alone.
 
-Check Prompt and Permission badge legibility and duplicate task IDs in
-the next sidebar pass. Then review stock completions, Help and Dired one
-at a time; give the ordinary editing workflow equal attention. The screenshot references
-remain useful for regression checks: the old project-add and inspector
-age artifacts are near (400, 118) and (2536, 66) in the 2560 × 1488
-workspace images. Reproduce against current code before acting.
+Check Prompt and Permission legibility and duplicate task IDs in the next
+sidebar pass. Review stock completions, Help and Dired one at a time.
+Look for stray marks near the project-add control and inspector age,
+especially after resizing. Reproduce against current code before acting.
 
 ## Find the code
 
@@ -87,7 +87,7 @@ workspace images. Reproduce against current code before acting.
 | Minibuffer, completion and commands | [bezel-completion.el](bezel-completion.el), [bezel-company.el](bezel-company.el), [bezel-menus.el](bezel-menus.el) |
 | File navigation, review and terminal | [bezel-dired.el](bezel-dired.el), [bezel-magit.el](bezel-magit.el), [bezel-terminal.el](bezel-terminal.el) |
 | Documents and reference buffers | [bezel-writing.el](bezel-writing.el), [bezel-reading.el](bezel-reading.el), [bezel-markdown.el](bezel-markdown.el), [bezel-reference.el](bezel-reference.el), [bezel-results.el](bezel-results.el) |
-| Roost views | [bezel-roost.el](bezel-roost.el), [bezel-sidebar.el](bezel-sidebar.el), [bezel-dashboard.el](bezel-dashboard.el), [bezel-titles.el](bezel-titles.el), [bezel-actions.el](bezel-actions.el), [bezel-panel.el](bezel-panel.el), [bezel-conversation.el](bezel-conversation.el) |
+| Roost views | [bezel-roost.el](bezel-roost.el), [bezel-sidebar.el](bezel-sidebar.el), [bezel-dashboard.el](bezel-dashboard.el), [bezel-titles.el](bezel-titles.el), [bezel-actions.el](bezel-actions.el), [bezel-panel.el](bezel-panel.el), [bezel-toolbar.el](bezel-toolbar.el), [bezel-conversation.el](bezel-conversation.el) |
 
 ## Verify a change
 

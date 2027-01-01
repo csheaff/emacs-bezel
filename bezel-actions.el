@@ -70,8 +70,6 @@
                (primary (eq command 'roost-open-task))
                (ink (bezel-chrome--color (if primary 'accent 'fg)))
                (hint (bezel-chrome--color (if primary 'accent 'muted)))
-               (bg (if primary (bezel-chrome--color 'wash)
-                     (if (bezel-palette-dark-p) "#2c323f" "#e6eaf1")))
                (case-fold-search nil)
                (key-offset (cond ((equal key "RET") 3.5)
                                  ((string-match-p "[acemnorsuvwxz]" key) 3) (t 4)))
@@ -79,17 +77,17 @@
                 (bezel-chrome--image
                  width h
                  (concat
-                  (format "<rect width='%d' height='%d' rx='4.5' fill='%s'/>" width h bg)
+                  (when primary
+                    (format "<rect width='%d' height='%d' rx='4.5' fill='%s'/>"
+                            width h (bezel-chrome--color 'soft)))
                   (unless (eq layout 'text)
                     (bezel-chrome--icon icon 5 (- mid 8) hint))
                   (unless (eq layout 'icons)
                     (bezel-chrome--text label (/ (+ split (if (eq layout 'full) 18 0)) 2.0)
                                          (+ mid (if (string-match-p "[gjpqy]" label) 3 4))
                                          11.5 ink 500 "middle"))
-                  (format "<path d='M%d 4v%d' stroke='%s' stroke-opacity='.3' stroke-width='.7'/>"
-                          split (- h 8) hint)
                   (bezel-chrome--text key (+ split (/ key-width 2.0)) (+ mid key-offset)
-                                       (if (equal key "RET") 10 11) hint 600 "middle"))))
+                                       (if (equal key "RET") 10 11) hint 400 "middle"))))
                (text (copy-sequence field))
                (end (length text)))
     (remove-text-properties 0 end '(face nil font-lock-face nil) text)

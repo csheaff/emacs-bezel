@@ -5,6 +5,7 @@
 (require 'cl-lib)
 (require 'bezel-palette)
 (require 'bezel-panel)
+(require 'bezel-toolbar)
 (require 'bezel-sidebar)
 (require 'bezel-dashboard)
 (defvar bezel-compact-roomier-tasks)
@@ -91,10 +92,16 @@ The remapped sidebar face may fit more columns than the frame font."
   (let* ((n (length line))
          (room (bezel-roost--sidebar-room (string-width line)))
          (start (text-property-not-all 0 n 'roost-row-status nil line))
+         (mark (and start (get-text-property start 'roost-mark line)))
          (gap start))
-    (when (and start (not (get-text-property start 'roost-mark line)))
-      (while (and (> gap 0) (eq (aref line (1- gap)) 32)) (cl-decf gap))
-      (when (and (> gap 0) (< gap start))
+    (while (and gap (> gap 0) (eq (aref line (1- gap)) 32)) (cl-decf gap))
+    (when (and gap (> gap 0) (< gap start))
+      (if mark
+          ;; A narrow pane can fit the original mark in one column only
+          ;; in a fixed-pitch font. Keep its glyph, face and hover range.
+          (let ((at (- room 2 (max 10 (string-pixel-width (substring line start))))))
+            (when (bezel-sidebar--title line gap at)
+              (put-text-property gap start 'display `(space :align-to (,at)) line)))
         ;; Retain the extra clickable trailing space where there is one.
         (let ((pad (>= (- start gap) 2)))
           (when pad
@@ -119,25 +126,31 @@ The remapped sidebar face may fit more columns than the frame font."
     line))
 
 (defun bezel-roost--pane-control (text)
-  "Draw one chevron inside the existing clickable collapse control."
+  "Keep the existing clickable collapse control and its help."
   (if (and (member text '("  «  " "  »  ")) (display-graphic-p)
            (image-type-available-p 'svg))
       (let ((button (substring text 1 -1)))
         (put-text-property
          0 (length button) 'display
-         (bezel-chrome--image
-          (if (eq major-mode 'roost-task-info-mode) 19 20) 16
-          (format (concat "<path d='%s' stroke='%s' stroke-width='1.5' stroke-linejoin='round'"
-                          " stroke-linecap='round' fill='none'/>")
-                  (if (equal text "  «  ") "M12 4l-4 4 4 4" "M8 4l4 4-4 4")
-                  (face-foreground 'shadow nil t))) button)
+         (if (eq major-mode 'roost-sidebar-list-mode)
+             (bezel-chrome--symbol 'sidebar 22)
+           (bezel-chrome--image
+            19 16
+            (format (concat "<path d='%s' stroke='%s' stroke-width='1.5' stroke-linejoin='round'"
+                            " stroke-linecap='round' fill='none'/>")
+                    (if (equal text "  «  ") "M12 4l-4 4 4 4" "M8 4l4 4-4 4")
+                    (face-foreground 'shadow nil t)))) button)
         button)
     text))
 
 (defun bezel-roost--row (original task columns)
   "Give proportional layout access to the full name before column truncation."
-  (let ((bezel-sidebar--task task))
-    (bezel-roost--current (funcall original task columns))))
+  (let* ((bezel-sidebar--task task)
+         (row (funcall original task columns))
+         (end (length row)))
+    (unless (text-property-not-all 0 end 'roost-row-status nil row)
+      (bezel-sidebar--title row end (bezel-roost--sidebar-room columns)))
+    (bezel-roost--current row)))
 
 (defun bezel-roost--current (text)
   "Identify the current task with a small accent at its leading edge."
@@ -148,11 +161,9 @@ The remapped sidebar face may fit more columns than the frame font."
              (display-graphic-p) (image-type-available-p 'svg))
     (put-text-property
      0 1 'display
-     (create-image
-      (format (concat "<svg xmlns='http://www.w3.org/2000/svg' width='7' height='11'>"
-                      "<rect width='2.5' height='11' rx='1.25' fill='%s'/></svg>")
-              (face-foreground 'link nil t))
-      'svg t :scale 1 :ascent 80) text))
+     (bezel-chrome--image
+      7 13 (format "<rect y='1' width='2.5' height='11' rx='1.25' fill='%s'/>"
+                   (bezel-chrome--color 'accent))) text))
   text)
 
 (defun bezel-roost--projects ()
@@ -183,7 +194,7 @@ The remapped sidebar face may fit more columns than the frame font."
                 (unless (and width (bezel-sidebar--project a start plus width))
                   (put-text-property start plus 'display
                                      '(space :align-to (- right 2))))))))
-        (when (and width (>= width 145)) (bezel-sidebar--utilities width))))))
+        (when (and width (>= width 96)) (bezel-sidebar--utilities width))))))
 
 (defun bezel-roost--tints (original input)
   "Lay out the labels before Roost paints its original state colours."
@@ -194,6 +205,7 @@ The remapped sidebar face may fit more columns than the frame font."
          (summary (and (not row) (not head) (> n 0) (not (= 32 (aref line 0))))))
     (cond
      (row (setq line (bezel-roost--sidebar line)))
+     ((and head (eq major-mode 'roost-sidebar-list-mode) (bezel-sidebar--heading line)))
      (head
       (let ((end (or (next-single-property-change head 'face line) n)))
         (bezel-roost--type line head end 130 'medium)
@@ -248,10 +260,15 @@ Emacs keeps advice pending on undefined functions, so Roost may load
 later.  Removing it before then also cancels the pending advice."
   (pcase-dolist (`(,function ,where ,callback)
                  '((roost--tint-marked :around bezel-roost--tints)
+                   (roost--insert-task-info :around bezel-panel--arrange)
+                   (roost--insert-changes :around bezel-panel--changes)
+                   (roost--insert-local-check :around bezel-panel--local-check)
+                   (roost--insert-latest-reply :around bezel-panel--reply)
                    (roost--insert-changed-files :around bezel-panel--group-files)
                    (roost--insert-question :around bezel-panel--question)
                    (roost--insert-pull-request :around bezel-panel--review)
                    (roost--insert-details :around bezel-panel--fields)
+                   (roost--render-task-info :before bezel-toolbar--clear)
                    (roost--render-task-info :after bezel-panel--style)
                    (roost--tinted :around bezel-roost--panel)
                    (roost--header-button :filter-return bezel-roost--pane-control)
@@ -261,9 +278,13 @@ later.  Removing it before then also cancels the pending advice."
                    (roost--dashboard-row :around bezel-dashboard--row)))
     (if on (advice-add function where callback)
       (advice-remove function callback)))
-  (unless on
+  ;; Older Roost releases never call this hook and keep their inline keys.
+  (if on
+      (add-hook 'roost-panel-actions-functions #'bezel-toolbar--show)
+    (remove-hook 'roost-panel-actions-functions #'bezel-toolbar--show)
     (dolist (buffer (buffer-list))
       (with-current-buffer buffer
+        (bezel-toolbar--clear)
         (when (eq major-mode 'roost-dashboard-mode)
           (bezel-dashboard--clear))))))
 (provide 'bezel-roost)

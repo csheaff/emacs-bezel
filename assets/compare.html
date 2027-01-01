@@ -7,21 +7,21 @@
 <style>
   :root {
     color-scheme: light;
-    --paper: #f2f3f6;
-    --surface: #fff;
-    --text: #232939;
-    --muted: #5d6679;
-    --line: #dcdfe6;
-    --accent: #5642bd;
+    --paper: #f5f6f8;
+    --surface: #fefefe;
+    --text: #22252b;
+    --muted: #585e69;
+    --line: #dcdee3;
+    --accent: #5144b3;
   }
   :root:has(#dark:checked) {
     color-scheme: dark;
-    --paper: #13161c;
-    --surface: #292e3a;
-    --text: #e1e5ef;
-    --muted: #abb4c8;
-    --line: #363c49;
-    --accent: #b1a3ff;
+    --paper: #1b1f27;
+    --surface: #2b2e35;
+    --text: #eceef3;
+    --muted: #b0b6c2;
+    --line: #383b42;
+    --accent: #b5a9fe;
   }
   * { box-sizing: border-box }
   body {
@@ -52,7 +52,8 @@
   input:checked + span { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px #0001 }
   input:focus-visible + span, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
   section { display: none; gap: 12px; align-items: start }
-  body:has(#workspace:checked) #panes, body:has(#dashboard:checked) #tasks,
+  body:has(#workspace:checked) #panes, body:has(#editing:checked) #source,
+  body:has(#dashboard:checked) #tasks,
   body:has(#editor:checked) #code, body:has(#settings:checked) #controls {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -70,11 +71,11 @@
   #controls img { max-width: 980px }
   footer { margin-top: 12px; font-size: 12px; color: var(--muted); justify-content: space-between }
   @media (min-width: 1000px) {
-    body:has(#both:checked) main :is(#panes, #tasks, #code, #controls) { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    body:has(#both:checked) main :is(#panes, #source, #tasks, #code, #controls) { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   }
   @media (max-width: 750px) {
     header { justify-content: space-between }
-    fieldset:first-of-type { order: 3; width: 100% }
+    fieldset:first-of-type { order: 3; width: 100%; flex-wrap: wrap }
     fieldset:first-of-type span { padding-inline: 2px; font-size: 12px }
     img { max-height: none }
   }
@@ -83,8 +84,9 @@
   <h1>Bezel</h1>
   <fieldset aria-label="View">
     <label><input type="radio" name="scene" id="workspace" checked><span>Workspace</span></label>
+    <label><input type="radio" name="scene" id="editing"><span>Code</span></label>
     <label><input type="radio" name="scene" id="dashboard"><span>Activity</span></label>
-    <label><input type="radio" name="scene" id="editor"><span>Editor</span></label>
+    <label><input type="radio" name="scene" id="editor"><span>Help</span></label>
     <label><input type="radio" name="scene" id="settings"><span>Settings</span></label>
   </fieldset>
   <fieldset aria-label="Appearance">
@@ -95,8 +97,12 @@
 </header>
 <main>
   <section id="panes" aria-label="Roost workspace">
-    <a href="workspace-light.png"><img src="workspace-light.png" alt="Light workspace with Activity sidebar, Ghostel terminal and task inspector"></a>
-    <a href="workspace-dark.png"><img src="workspace-dark.png" alt="Dark workspace with Activity sidebar, Ghostel terminal and task inspector"></a>
+    <a href="workspace-light.png"><img src="workspace-light.png" alt="Light workspace with Reading time selected beside a Ghostel diff, the latest reply and mixed check results"></a>
+    <a href="workspace-dark.png"><img src="workspace-dark.png" alt="Dark workspace with Reading time selected beside a Ghostel diff, the latest reply and mixed check results"></a>
+  </section>
+  <section id="source" aria-label="Editing in Roost">
+    <a href="code-light.png"><img src="code-light.png" alt="Light workspace with lumen.el open between the task list and the Reading time inspector"></a>
+    <a href="code-dark.png"><img src="code-dark.png" alt="Dark workspace with lumen.el open between the task list and the Reading time inspector"></a>
   </section>
   <section id="tasks" aria-label="Roost dashboard">
     <a href="dashboard-light.png"><img src="dashboard-light.png" alt="Light Activity dashboard with 26 example tasks in four projects"></a>
@@ -112,7 +118,7 @@
   </section>
 </main>
 <footer>
-  <div>GNU Emacs on macOS · Sample projects and tasks</div>
+  <div>GNU Emacs on macOS · Illustrative projects and tasks</div>
   <div>Tab between controls · Arrow keys to switch · Click image for full size</div>
 </footer>
 </html>
